@@ -109,10 +109,14 @@ async def test_missing_dates_returns_empty() -> None:
 async def test_multiple_dates_reuse_one_init_token(monkeypatch: Any) -> None:
     # regression: search() used to read only q.dates[0] and silently drop the rest of
     # whatever window the combiner handed it (up to flex_probe_dates_per_cycle dates per
-    # cycle, see domain/dates.py). Also proves init is called once, not once per date —
-    # the token is a one-time-cheap-extra-request thing, not per-date state.
+    # cycle, see domain/dates.py). Also proves the homepage GET and init each happen once
+    # per search, not once per date — the session cookies and the token are one-time-
+    # cheap-extra-request things, not per-date state.
     seen_dates: list[str] = []
-    calls = {"n": 0}
+    calls = {"get": 0, "post": 0}
+
+    class FakeHomepageResp:
+        status_code = 200
 
     class FakeInitResp:
         status_code = 200
@@ -131,9 +135,13 @@ async def test_multiple_dates_reuse_one_init_token(monkeypatch: Any) -> None:
         async def __aexit__(self, *exc: object) -> None:
             return None
 
+        async def get(self, *args: Any, **kwargs: Any) -> Any:
+            calls["get"] += 1
+            return FakeHomepageResp()
+
         async def post(self, *args: Any, **kwargs: Any) -> Any:
-            calls["n"] += 1
-            if calls["n"] == 1:
+            calls["post"] += 1
+            if calls["post"] == 1:
                 return FakeInitResp()
             seen_dates.append(kwargs["json"][0][1]["outbound_date"])
             return FakeAvailResp()
@@ -145,7 +153,8 @@ async def test_multiple_dates_reuse_one_init_token(monkeypatch: Any) -> None:
     q = SearchQuery(origin=_origin(), dest=_dest(), dates=dates, pax=1, mode=Mode.PLANE)
     result = await adapter.search(q)
 
-    assert calls["n"] == 4  # 1 init + 3 get-availability
+    assert calls["get"] == 1  # homepage session cookies planted once, before init
+    assert calls["post"] == 4  # 1 init + 3 get-availability
     assert seen_dates == ["10.09.2026", "11.09.2026", "12.09.2026"]
     assert result.status == ResultStatus.EMPTY  # each date legitimately empty, not a failure
 
@@ -164,6 +173,9 @@ async def test_init_failure_returns_blocked(monkeypatch: Any) -> None:
 
         async def __aexit__(self, *exc: object) -> None:
             return None
+
+        async def get(self, *args: Any, **kwargs: Any) -> FakeResp:
+            return FakeResp()
 
         async def post(self, *args: Any, **kwargs: Any) -> FakeResp:
             return FakeResp()

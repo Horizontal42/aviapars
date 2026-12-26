@@ -1,27 +1,36 @@
 from __future__ import annotations
 
-from aviapars.telegram.handlers.admin import _parse_cookie_payload
+from datetime import datetime, timezone
+from typing import Any
+
+from aiogram.types import Chat, Message, User
+
+from aviapars.config import settings
+from aviapars.telegram.handlers.admin import cmd_s7_session
 
 
-def test_parses_cookie_editor_json_array() -> None:
-    payload = '[{"name": "cfidsw-s7-ibe", "value": "abc123", "domain": "ibe.s7.ru"}, {"name": "gsscw-s7-ibe", "value": "def456"}]'
-    assert _parse_cookie_payload(payload) == {"cfidsw-s7-ibe": "abc123", "gsscw-s7-ibe": "def456"}
+class _RecordingBot:
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    async def __call__(self, method: Any) -> Message:
+        self.sent.append(getattr(method, "text", ""))
+        return Message(
+            message_id=1, date=datetime.now(timezone.utc), chat=Chat(id=555, type="private")
+        )
 
 
-def test_parses_plain_json_object() -> None:
-    payload = '{"cfidsw-s7-ibe": "abc123", "gsscw-s7-ibe": "def456"}'
-    assert _parse_cookie_payload(payload) == {"cfidsw-s7-ibe": "abc123", "gsscw-s7-ibe": "def456"}
+async def test_s7_session_reports_solver_is_automatic() -> None:
+    bot = _RecordingBot()
+    message = Message(
+        message_id=1,
+        date=datetime.now(timezone.utc),
+        chat=Chat(id=555, type="private"),
+        text="/s7_session",
+        from_user=User(id=settings.admin_tg_id, is_bot=False, first_name="Admin"),
+    )
+    message.as_(bot)  # type: ignore[arg-type]
 
+    await cmd_s7_session(message)
 
-def test_parses_raw_cookie_header_string() -> None:
-    payload = "cfidsw-s7-ibe=abc123; gsscw-s7-ibe=def456"
-    assert _parse_cookie_payload(payload) == {"cfidsw-s7-ibe": "abc123", "gsscw-s7-ibe": "def456"}
-
-
-def test_ignores_cookie_editor_entries_missing_name_or_value() -> None:
-    payload = '[{"name": "ok", "value": "1"}, {"domain": "no-name-or-value.example"}]'
-    assert _parse_cookie_payload(payload) == {"ok": "1"}
-
-
-def test_garbage_input_returns_empty_dict() -> None:
-    assert _parse_cookie_payload("not cookies at all, no equals signs") == {}
+    assert bot.sent and "автоматическая" in bot.sent[0]

@@ -22,6 +22,8 @@ dev = [
 ]
 solver = [
     "patchright>=1.40",  # undetected Playwright fork — JS-challenge bootstrap only, never reads content
+    "numpy>=1.26",       # captcha orientation histogram (s7 rotated-image captcha)
+    "pillow>=10.0",      # captcha image decode for the same histogram
 ]
 
 [tool.mypy]

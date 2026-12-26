@@ -1,0 +1,631 @@
+{
+ "cart_id": "7323be05-68dd-4d56-bde6-15fe7d91b7b4",
+ "currency": "RUB",
+ "directions": {
+  "GetAvailabilityDirection": [
+   {
+    "date": "30.12.2026",
+    "direction": "TO",
+    "flights": {
+     "GetAvailabilityFlight": [
+      {
+       "duration": "38100",
+       "latin_only": "N",
+       "offers": {
+        "GetAvailabilityFare": [
+         {
+          "discount_applied": null,
+          "fare_services": {
+           "FareService": [
+            {
+             "code": "PROP_CABIN_BAG_SMALL",
+             "count": 1,
+             "fullName": "Ручная кладь 5 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-bag.svg",
+             "name": "Ручная кладь",
+             "order": 10,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "5 кг"
+            },
+            {
+             "code": "PROP_BAGGAGE",
+             "fullName": "Багаж 20 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-baggage.svg",
+             "name": "Багаж",
+             "order": 20,
+             "price": "+ 2 499 ₽",
+             "status": "CHARGE",
+             "value": "20 кг"
+            },
+            {
+             "code": "PROP_CABIN_BAG",
+             "fullName": "Ручная кладь 10 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-carry-on-inv.svg",
+             "name": "Ручная кладь",
+             "order": 30,
+             "price": "+ 1 499 ₽",
+             "status": "CHARGE",
+             "value": "10 кг"
+            },
+            {
+             "code": "PROP_SEAT",
+             "fullName": "Выбор места",
+             "icon": "https://fare-services-icons.utair.ru/icon-seat.svg",
+             "name": "Выбор места",
+             "order": 40,
+             "price": "+ 299 ₽",
+             "status": "CHARGE",
+             "value": " "
+            },
+            {
+             "code": "PROP_BAG_SPORT",
+             "fullName": "Спортинвентарь 20 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-sport.svg",
+             "name": "Спортинвентарь",
+             "order": 50,
+             "price": "+ 3 000 ₽",
+             "status": "CHARGE",
+             "value": "20 кг"
+            },
+            {
+             "code": "PROP_TKT_CHANGES",
+             "fullName": "Обмен билета",
+             "icon": "https://fare-services-icons.utair.ru/icon-ticket-edit.svg",
+             "name": "Обмен",
+             "order": 60,
+             "price": "+ 6 000 ₽",
+             "status": "CHARGE",
+             "value": " "
+            },
+            {
+             "code": "PROP_TKT_RETURN",
+             "fullName": "Возврат билета",
+             "icon": "https://fare-services-icons.utair.ru/icon-ticket-cancel.svg",
+             "name": "Возврат",
+             "order": 70,
+             "price": "Недоступно",
+             "status": "NOT_AVAILABLE",
+             "value": " "
+            }
+           ]
+          },
+          "inner_offer_id": "e2d017706bedcb1440dbf2d41cced66823254d15",
+          "marketing_fare_code": "Минимум",
+          "marketing_fare_code2": "MINIMUM_NEW",
+          "marketing_fare_id": "1111",
+          "mile_rate": 0.0,
+          "miles": 0,
+          "offer_id": "1_0",
+          "price": "30660",
+          "price_origin": "30660",
+          "products": {
+           "Product": [
+            {
+             "count": "1",
+             "discount": null,
+             "fare": "29060",
+             "fare_origin": "29060",
+             "fares": null,
+             "fares_detail": [
+              {
+               "fare_code": "TLTRT",
+               "text": "23500.00"
+              },
+              {
+               "fare_code": "HLTRT",
+               "text": "5560.00"
+              }
+             ],
+             "passcat": "ADT",
+             "price": "30660",
+             "price_origin": "30660",
+             "sum_price": "30660",
+             "sum_price_origin": "30660",
+             "taxes": "1600",
+             "taxes_detail": [
+              [
+               {
+                "code": "YQ",
+                "full_code": "YQF",
+                "owner": "aircompany",
+                "text": "800.00"
+               }
+              ],
+              [
+               {
+                "code": "YQ",
+                "full_code": "YQF",
+                "owner": "aircompany",
+                "text": "800.00"
+               }
+              ]
+             ]
+            }
+           ]
+          },
+          "promo": null,
+          "seat_count": "1",
+          "segment_data": {
+           "FareSegmentData": [
+            {
+             "class": "E",
+             "fare_code": {
+              "ADT": "TLTRT"
+             },
+             "marketing_fare_code2": "MINIMUM_NEW",
+             "rbd": "T"
+            },
+            {
+             "class": "E",
+             "fare_code": {
+              "ADT": "HLTRT"
+             },
+             "marketing_fare_code2": "MINIMUM_NEW",
+             "rbd": "H"
+            }
+           ]
+          }
+         },
+         {
+          "discount_applied": null,
+          "fare_services": {
+           "FareService": [
+            {
+             "code": "PROP_CABIN_BAG_SMALL",
+             "count": 1,
+             "fullName": "Ручная кладь 5 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-bag.svg",
+             "name": "Ручная кладь",
+             "order": 10,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "5 кг"
+            },
+            {
+             "code": "PROP_BAGGAGE",
+             "count": 1,
+             "fullName": "Багаж 20 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-baggage.svg",
+             "name": "Багаж",
+             "order": 20,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "20 кг"
+            },
+            {
+             "code": "PROP_BAG_SPORT",
+             "count": 1,
+             "fullName": "Спортинвентарь 20 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-sport.svg",
+             "name": "Спортинвентарь",
+             "order": 25,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "20 кг"
+            },
+            {
+             "code": "PROP_CABIN_BAG",
+             "fullName": "Ручная кладь 10 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-carry-on-inv.svg",
+             "name": "Ручная кладь",
+             "order": 30,
+             "price": "+ 1 499 ₽",
+             "status": "CHARGE",
+             "value": "10 кг"
+            },
+            {
+             "code": "PROP_SEAT",
+             "fullName": "Выбор места",
+             "icon": "https://fare-services-icons.utair.ru/icon-seat.svg",
+             "name": "Выбор места",
+             "order": 40,
+             "price": "+ 299 ₽",
+             "status": "CHARGE",
+             "value": " "
+            },
+            {
+             "code": "PROP_TKT_CHANGES",
+             "fullName": "Обмен билета",
+             "icon": "https://fare-services-icons.utair.ru/icon-ticket-edit.svg",
+             "name": "Обмен",
+             "order": 60,
+             "price": "+ 2 000 ₽",
+             "status": "CHARGE",
+             "value": " "
+            },
+            {
+             "code": "PROP_TKT_RETURN",
+             "fullName": "Возврат билета",
+             "icon": "https://fare-services-icons.utair.ru/icon-ticket-cancel.svg",
+             "name": "Возврат",
+             "order": 70,
+             "price": "Недоступно",
+             "status": "NOT_AVAILABLE",
+             "value": " "
+            }
+           ]
+          },
+          "inner_offer_id": "542ac25307e638fde60eb9a3b305dd91dca0e404",
+          "marketing_fare_code": "Оптимум",
+          "marketing_fare_code2": "OPTIMUM_NEW",
+          "marketing_fare_id": "1111",
+          "mile_rate": 0.02,
+          "miles": 751,
+          "offer_id": "1_1",
+          "price": "37560",
+          "price_origin": "37560",
+          "products": {
+           "Product": [
+            {
+             "count": "1",
+             "discount": null,
+             "fare": "35560",
+             "fare_origin": "35560",
+             "fares": null,
+             "fares_detail": [
+              {
+               "fare_code": "TSTDRT",
+               "text": "27000.00"
+              },
+              {
+               "fare_code": "HSTDRT",
+               "text": "8560.00"
+              }
+             ],
+             "passcat": "ADT",
+             "price": "37560",
+             "price_origin": "37560",
+             "sum_price": "37560",
+             "sum_price_origin": "37560",
+             "taxes": "2000",
+             "taxes_detail": [
+              [
+               {
+                "code": "YQ",
+                "full_code": "YQF",
+                "owner": "aircompany",
+                "text": "800.00"
+               },
+               {
+                "code": "YR",
+                "full_code": "YRI",
+                "owner": "aircompany",
+                "text": "200.00"
+               }
+              ],
+              [
+               {
+                "code": "YQ",
+                "full_code": "YQF",
+                "owner": "aircompany",
+                "text": "800.00"
+               },
+               {
+                "code": "YR",
+                "full_code": "YRI",
+                "owner": "aircompany",
+                "text": "200.00"
+               }
+              ]
+             ]
+            }
+           ]
+          },
+          "promo": null,
+          "seat_count": "1",
+          "segment_data": {
+           "FareSegmentData": [
+            {
+             "class": "E",
+             "fare_code": {
+              "ADT": "TSTDRT"
+             },
+             "marketing_fare_code2": "OPTIMUM_NEW",
+             "rbd": "T"
+            },
+            {
+             "class": "E",
+             "fare_code": {
+              "ADT": "HSTDRT"
+             },
+             "marketing_fare_code2": "OPTIMUM_NEW",
+             "rbd": "H"
+            }
+           ]
+          }
+         },
+         {
+          "discount_applied": null,
+          "fare_services": {
+           "FareService": [
+            {
+             "code": "PROP_CABIN_BAG_SMALL",
+             "count": 1,
+             "fullName": "Ручная кладь 5 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-bag.svg",
+             "name": "Ручная кладь",
+             "order": 10,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "5 кг"
+            },
+            {
+             "code": "PROP_CABIN_BAG",
+             "count": 1,
+             "fullName": "Ручная кладь 10 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-carry-on-inv.svg",
+             "name": "Ручная кладь",
+             "order": 15,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "10 кг"
+            },
+            {
+             "code": "PROP_BAGGAGE",
+             "count": 1,
+             "fullName": "Багаж 20 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-baggage.svg",
+             "name": "Багаж",
+             "order": 20,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "20 кг"
+            },
+            {
+             "code": "PROP_SEAT",
+             "fullName": "Выбор места",
+             "icon": "https://fare-services-icons.utair.ru/icon-seat.svg",
+             "name": "Выбор места",
+             "order": 30,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "Бесплатно"
+            },
+            {
+             "code": "PROP_BAG_SPORT",
+             "count": 1,
+             "fullName": "Спортинвентарь 20 кг",
+             "icon": "https://fare-services-icons.utair.ru/icon-sport.svg",
+             "name": "Спортинвентарь",
+             "order": 40,
+             "price": " ",
+             "status": "INCLUDED",
+             "value": "20 кг"
+            },
+            {
+             "code": "PROP_TKT_CHANGES",
+             "fullName": "Обмен билета",
+             "icon": "https://fare-services-icons.utair.ru/icon-ticket-edit.svg",
+             "name": "Обмен",
+             "order": 50,
+             "price": "+ 2 000 ₽",
+             "status": "CHARGE",
+             "value": " "
+            },
+            {
+             "code": "PROP_TKT_RETURN",
+             "fullName": "Возврат билета",
+             "icon": "https://fare-services-icons.utair.ru/icon-ticket-cancel.svg",
+             "name": "Возврат",
+             "order": 60,
+             "price": "+ 2 000 ₽",
+             "status": "CHARGE",
+             "value": " "
+            }
+           ]
+          },
+          "inner_offer_id": "eb239bc694cc04a74c6fab6491911a4dd1bc1764",
+          "marketing_fare_code": "Премиум",
+          "marketing_fare_code2": "PREMIUM_NEW",
+          "marketing_fare_id": "1111",
+          "mile_rate": 0.03,
+          "miles": 1304,
+          "offer_id": "1_2",
+          "price": "43460",
+          "price_origin": "43460",
+          "products": {
+           "Product": [
+            {
+             "count": "1",
+             "discount": null,
+             "fare": "41460",
+             "fare_origin": "41460",
+             "fares": null,
+             "fares_detail": [
+              {
+               "fare_code": "TFLEXRT",
+               "text": "29700.00"
+              },
+              {
+               "fare_code": "HFLEXRT",
+               "text": "11760.00"
+              }
+             ],
+             "passcat": "ADT",
+             "price": "43460",
+             "price_origin": "43460",
+             "sum_price": "43460",
+             "sum_price_origin": "43460",
+             "taxes": "2000",
+             "taxes_detail": [
+              [
+               {
+                "code": "YQ",
+                "full_code": "YQF",
+                "owner": "aircompany",
+                "text": "800.00"
+               },
+               {
+                "code": "YR",
+                "full_code": "YRI",
+                "owner": "aircompany",
+                "text": "200.00"
+               }
+              ],
+              [
+               {
+                "code": "YQ",
+                "full_code": "YQF",
+                "owner": "aircompany",
+                "text": "800.00"
+               },
+               {
+                "code": "YR",
+                "full_code": "YRI",
+                "owner": "aircompany",
+                "text": "200.00"
+               }
+              ]
+             ]
+            }
+           ]
+          },
+          "promo": null,
+          "seat_count": "1",
+          "segment_data": {
+           "FareSegmentData": [
+            {
+             "class": "E",
+             "fare_code": {
+              "ADT": "TFLEXRT"
+             },
+             "marketing_fare_code2": "PREMIUM_NEW",
+             "rbd": "T"
+            },
+            {
+             "class": "E",
+             "fare_code": {
+              "ADT": "HFLEXRT"
+             },
+             "marketing_fare_code2": "PREMIUM_NEW",
+             "rbd": "H"
+            }
+           ]
+          }
+         }
+        ]
+       },
+       "segments": {
+        "AirSegment": [
+         {
+          "ak": "UT",
+          "ak_full_name": "UTAIR",
+          "arrival_airport_code": "TJM",
+          "arrival_airport_full_name": "Roschino",
+          "arrival_city_code": "TJM",
+          "arrival_city_full_name": "Tyumen",
+          "arrival_country_code": "RU",
+          "arrival_date": "31.12.2026",
+          "arrival_date_local": 1798684500.0,
+          "arrival_time": "02:35",
+          "arrival_utc": "30.12.2026 21:35:00",
+          "bagallowance": null,
+          "bagtype": null,
+          "class": "Y",
+          "departure_airport_code": "LED",
+          "departure_airport_full_name": "Pulkovo",
+          "departure_city_code": "LED",
+          "departure_city_full_name": "Saint Petersburg",
+          "departure_country_code": "RU",
+          "departure_date": "30.12.2026",
+          "departure_date_local": 1798666500.0,
+          "departure_time": [
+           "21:35"
+          ],
+          "departure_utc": "30.12.2026 18:35:00",
+          "direction": null,
+          "doctype_list": "СР,ПС,ПСП,НП,УДЛ,ВУЛ,ВБ",
+          "duration": "10800",
+          "flight_number": "544",
+          "flight_type": "regular",
+          "id": null,
+          "layover_time": "16800",
+          "oak": "UT",
+          "oak_full_name": "ЮТэйр",
+          "plane_type": "Boeing 737-500",
+          "plane_type_name": "735",
+          "rbd": "T",
+          "segment_id": null,
+          "standby": "N",
+          "stops": null
+         },
+         {
+          "ak": "UT",
+          "ak_full_name": "UTAIR",
+          "arrival_airport_code": "VKO",
+          "arrival_airport_full_name": "Vnukovo",
+          "arrival_city_code": "MOW",
+          "arrival_city_full_name": "Moscow",
+          "arrival_country_code": "RU",
+          "arrival_date": "31.12.2026",
+          "arrival_date_local": 1798704600.0,
+          "arrival_time": "08:10",
+          "arrival_utc": "31.12.2026 05:10:00",
+          "bagallowance": null,
+          "bagtype": null,
+          "class": "Y",
+          "departure_airport_code": "TJM",
+          "departure_airport_full_name": "Roschino",
+          "departure_city_code": "TJM",
+          "departure_city_full_name": "Tyumen",
+          "departure_country_code": "RU",
+          "departure_date": "31.12.2026",
+          "departure_date_local": 1798701300.0,
+          "departure_time": [
+           "07:15"
+          ],
+          "departure_utc": "31.12.2026 02:15:00",
+          "direction": null,
+          "doctype_list": "СР,ПС,ПСП,НП,УДЛ,ВУЛ,ВБ",
+          "duration": "10500",
+          "flight_number": "454",
+          "flight_type": "regular",
+          "id": null,
+          "layover_time": "0",
+          "oak": "UT",
+          "oak_full_name": "ЮТэйр",
+          "plane_type": "Boeing 737-800",
+          "plane_type_name": "738",
+          "rbd": "H",
+          "segment_id": null,
+          "standby": "N",
+          "stops": null
+         }
+        ]
+       },
+       "stops": "1"
+      }
+     ]
+    },
+    "latin_only": "N",
+    "min_direction_price": "30660"
+   }
+  ]
+ },
+ "error": {
+  "code": "OK",
+  "data": null,
+  "description": null,
+  "stack": null
+ },
+ "payment_modes": {
+  "dr_qr_payment_enabled": true,
+  "dr_qr_save_payment_data_enabled": false,
+  "sbp_qr_payment_enabled": true,
+  "sbp_qr_save_payment_data_enabled": true,
+  "sbp_token_payment_enabled": true,
+  "split_payment_enabled": true
+ },
+ "pre_choosed_offers": {
+  "is_valid_meta_search_link": null,
+  "outbound_offer_id": "1_2",
+  "return_offer_id": null
+ },
+ "pre_choosed_offers_direct": {
+  "is_valid_meta_search_link": null,
+  "outbound_offer_id": null,
+  "return_offer_id": null
+ },
+ "vzr_available": false
+}

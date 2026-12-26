@@ -12,6 +12,7 @@ from aiogram.types import BotCommand, TelegramObject
 from aviapars.config import settings
 from aviapars.db.repo_users import UsersRepo
 from aviapars.telegram.handlers import add, admin, menu, routes, search, settings as settings_handlers, start, status
+from aviapars.telegram import manual_prompt
 
 _COMMANDS = [
     BotCommand(command="menu", description="Главное меню"),
@@ -67,6 +68,9 @@ def create_dispatcher() -> Dispatcher:
     dp.include_router(menu.router)
     dp.include_router(start.router)
     dp.include_router(admin.router)
+    # Before the wizard routers: while a captcha prompt is pending, the admin's next
+    # message is the angle, not wizard input (see manual_prompt.py).
+    dp.include_router(manual_prompt.router)
     dp.include_router(add.router)
     dp.include_router(search.router)
     dp.include_router(routes.router)

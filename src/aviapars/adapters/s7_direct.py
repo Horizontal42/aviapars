@@ -1,18 +1,15 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 import aiohttp
-from curl_cffi.requests import AsyncSession
 
 from aviapars.adapters.base import (
-    CURL_FORCE_IPV4,
     HealthStatus,
     Leg,
     Mode,
@@ -24,7 +21,6 @@ from aviapars.adapters.base import (
     Tier,
     build_search_result,
     probe_dates_total_timeout_s,
-    with_dns_retry,
 )
 from aviapars.solver.client import BrowserSolverClient
 
@@ -36,45 +32,34 @@ LOCATIONS_HEADERS = {
     "X-Client-Id": "ibe",
     "Accept": "*/*",
 }
-_EXEC_RE = re.compile(r'__r_execution\s*=\s*"([^"]+)"')
-_CONV_RE = re.compile(r'__r_ibe_conversation\s*=\s*"([^"]+)"')
-_CHALLENGE_MARKER = "js-challenge-loader"
 
 SessionGetter = Callable[[], Awaitable[dict[str, Any] | None]]
 SessionSetter = Callable[[dict[str, Any], datetime], Awaitable[None]]
+# async (screenshot_b64, dom) -> angle degrees (0-360) or None on timeout.
+ManualPrompt = Callable[[str, int], Awaitable[int | None]]
 
 
 class S7DirectAdapter:
     """Confirmation-tier direct scrape of S7's own booking search (ibe.s7.ru).
 
-    DISABLED by default (`settings.s7_enabled = False`, see __main__.setup_registry) —
-    kept in the codebase, not wired into the registry. ibe.s7.ru fronts a Group-IB
-    ("ServicePipe") antibot that binds trust to per-request client-computed signature
-    headers (`x-gib-fgsscw-s7-ibe`, `x-gib-gsscw-s7-ibe`), not just cookies: confirmed
-    live that a real human browser session's own fresh cookies still get BLOCKED when
-    replayed through curl_cffi. The cheap path below therefore never actually succeeds
-    on cookies alone — that was an earlier, since-disproven assumption (see
-    ARCHITECTURE.md "S7" for the full finding). The browser fallback (patchright,
-    already "undetected"-patched) is also confirmed blocked headless; making it pass
-    would mean either running non-headless purely to look more human, or driving the
-    real search request from inside the live page's JS runtime so the antibot SDK signs
-    it for us — both are defeating an access control the site owner deliberately built,
-    not scraping a public page, and this project won't do that. Left enabled-by-flag so
-    it can come back cleanly if S7 ever exposes a legitimate path (their own API/partner
-    program) or Travelpayouts picks up equivalent coverage.
+    ibe.s7.ru fronts a Group-IB ("ServicePipe") antibot that signs every request with
+    per-call headers (`x-gib-fgsscw-s7-ibe`, `x-gib-gsscw-s7-ibe`), so a plain curl_cffi
+    replay with harvested cookies never works (docs/sources/s7.md). The only path that
+    does work is driving the real search from inside the live page, where the antibot
+    SDK signs the request for us — that is what the browser solver subprocess does:
+    non-headless chromium under xvfb-run passes the rotated-image captcha (automatic
+    angle estimate first, manual admin prompt as the reliable fallback), then the
+    payload is captured from the page's own fetch.
 
-    Two-tier request strategy, cheapest first — never scheduled/rate-limited, only
-    on-demand when the cheap path actually fails:
-    1. Cheap path — plain curl_cffi request (Chrome TLS impersonation, no browser) using
-       cached antibot cookies from a prior browser solve, if any.
-    2. Browser fallback — only when the cheap path's bootstrap response still shows the
-       challenge marker (or there's no cached session yet): spawn an isolated
-       patchright/chromium subprocess (BrowserSolverClient) purely to pass the challenge
-       and harvest fresh cookies, then retry the cheap path once.
+    `manual_prompt` must be wired by __main__.setup_registry to the admin prompt
+    (telegram/manual_prompt.py sends the captcha screenshot to the admin and waits for
+    the angle as a reply): it receives the captcha screenshot as base64 PNG plus the
+    solver's estimated angle, and returns the angle the admin picked (or None on
+    timeout -> BLOCKED).
 
-    Session cookies are cached via injected `session_getter`/`session_setter` callables
-    (not a direct DB connection) — keeps this adapter stateless w.r.t. DB per §5 rule 3,
-    while still surviving process restarts when the caller wires them to a real repo.
+    `session_getter`/`session_setter` are kept for constructor compatibility with
+    __main__.py but are no longer used — cookies no longer help now that the cheap
+    replay path is gone.
     """
 
     id = "s7_direct"
@@ -98,19 +83,17 @@ class S7DirectAdapter:
         cache_ttl_s: int = 1800,
         solver_timeout_s: float = 90,
         session_ttl_s: int = 1500,
+        manual_prompt: ManualPrompt | None = None,
     ) -> None:
         self.rate_limit = rate_limit or RateLimitPolicy(min_interval_s=15.0)
         self.default_cache_ttl_s = cache_ttl_s
-        self._session_getter = session_getter
-        self._session_setter = session_setter
+        self._manual_prompt = manual_prompt
         self._solver = BrowserSolverClient(timeout_s=solver_timeout_s)
-        self._session_ttl_s = session_ttl_s
         self._location_id_cache: dict[str, str] = {}
-        # One /air POST per probe date, preceded by 2 location lookups (memoised after the
-        # first call), plus at most one browser solve for the whole search() — the solve is
-        # deliberately done once, not per date (see search() below). Without the solve term
-        # a single challenge could eat the entire budget and the outer asyncio.timeout would
-        # throw away offers that were already collected, purely because the clock ran out.
+        # One browser solve per probe date (each date is its own deep-link search),
+        # preceded by 2 location lookups (memoised after the first call). Without the
+        # solve term a single challenge could eat the entire budget and the outer
+        # asyncio.timeout would throw away offers that were already collected.
         self.total_timeout_s = probe_dates_total_timeout_s(
             self.request_timeout_s, setup_s=2 * self.request_timeout_s + solver_timeout_s
         )
@@ -127,45 +110,39 @@ class S7DirectAdapter:
         if origin_id is None or dest_id is None:
             return SearchResult(status=ResultStatus.EMPTY, offers=[], partial=False, error="location not found")
 
-        cookies = await self._get_cached_cookies()
         offers: list[Offer] = []
         blocked = False
-        solver_tried = False
         for depart_date in q.dates:
-            day_offers, ok = await self._try_search(q, depart_date, origin_id, dest_id, cookies)
-            if not ok and not solver_tried:
-                # Only ever solve once per search() call — the challenge is session/browser
-                # scoped, not per-date (see class docstring), and a fresh browser subprocess
-                # per date in a 7-date cycle would be both slow and pointless.
-                solver_tried = True
-                solved = await self._solver.solve("s7", {"AA1": q.dest.iata, "DA1": q.origin.iata, "CUR": "RUB"})
-                if solved is None:
-                    blocked = True
-                    break  # persistent block — further dates would fail the same way
-                cookies = solved["cookies"]
-                await self._save_session(cookies)
-                day_offers, ok = await self._try_search(q, depart_date, origin_id, dest_id, cookies)
-            if not ok:
+            params = {
+                "AA1": q.dest.iata,
+                "DA1": q.origin.iata,
+                "CUR": q.currency,
+                "TA": str(q.pax),
+                "TC": "0",
+                "DD1": depart_date.isoformat(),
+                "LAN": "ru",
+                "FSC1": "1",
+                "FLC": "1",
+                "DLI1": origin_id,
+                "ALI1": dest_id,
+            }
+            solved = await self._solver.solve("s7", params, manual=self._manual)
+            if solved is None or solved.get("status") == "need_manual":
                 blocked = True
                 break
-            offers.extend(day_offers)
+            payload = solved.get("payload")
+            if not isinstance(payload, dict):
+                blocked = True
+                break
+            deep_link = f"{AIR_URL}?{urlencode(params)}"
+            offers.extend(self._parse_offers(payload, q, depart_date, deep_link))
 
         return build_search_result(offers, blocked=blocked)
 
-    async def _get_cached_cookies(self) -> dict[str, str] | None:
-        if self._session_getter is None:
+    async def _manual(self, info: dict[str, Any]) -> int | None:
+        if self._manual_prompt is None:
             return None
-        payload = await self._session_getter()
-        if payload is None:
-            return None
-        cookies: dict[str, str] | None = payload.get("cookies")
-        return cookies or None
-
-    async def _save_session(self, cookies: dict[str, str]) -> None:
-        if self._session_setter is None:
-            return
-        expires_at = datetime.now(timezone.utc) + timedelta(seconds=self._session_ttl_s)
-        await self._session_setter({"cookies": cookies}, expires_at)
+        return await self._manual_prompt(info["screenshot_b64"], info["dom"])
 
     async def _resolve_location_id(self, session: aiohttp.ClientSession, iata: str) -> str | None:
         cached = self._location_id_cache.get(iata)
@@ -194,86 +171,6 @@ class S7DirectAdapter:
                     self._location_id_cache[iata] = loc_id
                     return loc_id
         return None
-
-    async def _try_search(
-        self,
-        q: SearchQuery,
-        depart_date: date,
-        origin_id: str,
-        dest_id: str,
-        cookies: dict[str, str] | None,
-    ) -> tuple[list[Offer], bool]:
-        """Returns (offers, ok). ok=False means the antibot challenge blocked this
-        attempt (caller falls back to the browser solver) — distinct from ok=True with
-        offers=[], which is a legitimate empty search result."""
-        session_kwargs: dict[str, Any] = {
-            "impersonate": "chrome",
-            "timeout": self.request_timeout_s,
-            "curl_options": CURL_FORCE_IPV4,
-        }
-        if cookies:
-            session_kwargs["cookies"] = cookies
-
-        async with AsyncSession(**session_kwargs) as session:
-            params = {
-                "id": "deeplink",
-                "RDMPTN": "false",
-                "journeySpan": "OW",
-                "TY": "0",
-                "AA1": q.dest.iata,
-                "DA1": q.origin.iata,
-                "CUR": q.currency,
-                "TA": str(q.pax),
-                "TC": "0",
-                "DD1": depart_date.isoformat(),
-                "LAN": "ru",
-                "FSC1": "1",
-                "FLC": "1",
-                "DLI1": origin_id,
-                "ALI1": dest_id,
-            }
-            # id=deeplink is S7's own external-referrer link mechanism — this exact URL
-            # (no live session needed) is what we GET below to bootstrap a search, so it's
-            # already verified to open a real prefilled search on ibe.s7.ru.
-            deep_link = f"{AIR_URL}?{urlencode(params)}"
-            try:
-                resp = await with_dns_retry(lambda: session.get(AIR_URL, params=params))
-            except Exception:
-                return [], False
-            text = resp.text
-            if resp.status_code != 200 or _CHALLENGE_MARKER in text:
-                return [], False
-
-            m_exec = _EXEC_RE.search(text)
-            m_conv = _CONV_RE.search(text)
-            if not m_exec or not m_conv:
-                return [], False
-            execution, conversation = m_exec.group(1), m_conv.group(1)
-
-            form_data = {
-                "_eventId": "getExtendedSearchResult",
-                "clientId": "ibe",
-                "execution": execution,
-                "ibe_conversation": conversation,
-            }
-            try:
-                resp2 = await with_dns_retry(
-                    lambda: session.post(
-                        AIR_URL,
-                        params={"execution": execution, "ibe_conversation": conversation},
-                        data=form_data,
-                    )
-                )
-            except Exception:
-                return [], False
-            if resp2.status_code != 200:
-                return [], False
-            try:
-                payload = resp2.json()
-            except ValueError:
-                return [], False
-
-            return self._parse_offers(payload, q, depart_date, deep_link), True
 
     def _parse_offers(
         self, payload: dict[str, Any], q: SearchQuery, depart_date: date, deep_link: str | None = None

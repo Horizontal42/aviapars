@@ -3,12 +3,14 @@ from __future__ import annotations
 import hashlib
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Any, Iterable
 
 from curl_cffi.requests import AsyncSession
 
 from aviapars.adapters.base import (
     CURL_FORCE_IPV4,
+    MAX_EGRESS_ATTEMPTS_PER_CALL,
+    EgressPool,
     HealthStatus,
     Leg,
     Mode,
@@ -20,10 +22,12 @@ from aviapars.adapters.base import (
     SearchResult,
     Tier,
     build_search_result,
+    is_egress_failure,
     probe_dates_total_timeout_s,
     with_dns_retry,
 )
 
+HOMEPAGE_URL = "https://booking.azimuth.ru/new/"
 RPC_URL = "https://booking.azimuth.ru/rpc/tsh"
 _HEADERS = {
     "Content-Type": "application/json; charset=UTF-8",
@@ -43,14 +47,13 @@ _INIT_PARAMS = {
 class AzimuthDirectAdapter:
     """Confirmation-tier direct scrape of Azimuth's own JSON-RPC booking API
     (booking.azimuth.ru/rpc/tsh — Sirena-Travel-style `[["method", params], ...]`
-    batch-call shape). No TLS/JS antibot at all (plain curl_cffi, no cookies) —
-    the only gate is a lightweight `init` RPC call that returns a bearer token
-    in the `Authorization` *response* header (not a cookie), which every
-    following call on the same "session" must echo back as a request header.
-    Verified live (2026-08-18): a fresh init + get-availability round trip on
-    LED->MOW returned real fares with no session held between calls — init is
-    called fresh every search rather than cached, since it's a single cheap
-    extra request and avoids any expiry bookkeeping.
+    batch-call shape). The gate is a two-step session: a GET of the booking
+    homepage first plants the session cookies the RPC endpoint demands (init
+    without them answers 403, verified live 2026-12-26), then the `init` RPC
+    returns a bearer token in the `Authorization` *response* header that every
+    following call must echo back as a request header. Both steps run fresh in
+    one AsyncSession per search rather than being cached — they're cheap extra
+    requests and avoid any expiry bookkeeping.
     """
 
     id = "azimuth_direct"
@@ -60,12 +63,23 @@ class AzimuthDirectAdapter:
     countries: frozenset[str] | None = frozenset({"RU"})  # regional Southern Russia carrier
     supports_batch_dates = False
     request_timeout_s = 15
-    # one get-availability per probe date, preceded by a single `init` RPC for the bearer token
-    total_timeout_s = probe_dates_total_timeout_s(request_timeout_s, setup_s=request_timeout_s)
+    # one get-availability per probe date, preceded by a homepage GET and a single
+    # `init` RPC for the bearer token — doubled because a blocked egress makes the
+    # pool replay the whole loop through the next one
+    total_timeout_s = probe_dates_total_timeout_s(
+        request_timeout_s, setup_s=2 * request_timeout_s, egress_attempts=MAX_EGRESS_ATTEMPTS_PER_CALL
+    )
 
-    def __init__(self, *, rate_limit: RateLimitPolicy | None = None, cache_ttl_s: int = 1800) -> None:
+    def __init__(
+        self,
+        *,
+        egress_pool: Iterable[str | None] = (),
+        rate_limit: RateLimitPolicy | None = None,
+        cache_ttl_s: int = 1800,
+    ) -> None:
         self.rate_limit = rate_limit or RateLimitPolicy(min_interval_s=10.0)
         self.default_cache_ttl_s = cache_ttl_s
+        self._egress = EgressPool(egress_pool)
 
     async def search(self, q: SearchQuery) -> SearchResult:
         if q.mode != Mode.PLANE:
@@ -73,10 +87,27 @@ class AzimuthDirectAdapter:
         if not q.origin.iata or not q.dest.iata or not q.dates:
             return SearchResult(status=ResultStatus.EMPTY, offers=[], partial=False, error="missing iata/date")
 
+        return await self._egress.run(lambda proxy_url: self._search_via(q, proxy_url))
+
+    async def _search_via(self, q: SearchQuery, proxy_url: str | None) -> SearchResult:
+        session_kwargs: dict[str, Any] = {
+            "impersonate": "chrome",
+            "timeout": self.request_timeout_s,
+            "curl_options": CURL_FORCE_IPV4,
+        }
+        if proxy_url:
+            session_kwargs["proxy"] = proxy_url
+
         try:
-            async with AsyncSession(
-                impersonate="chrome", timeout=self.request_timeout_s, curl_options=CURL_FORCE_IPV4
-            ) as session:
+            async with AsyncSession(**session_kwargs) as session:
+                # the homepage GET plants the session cookies the RPC endpoint demands —
+                # init without them answers 403. Body is irrelevant, only the cookies.
+                try:
+                    await with_dns_retry(lambda: session.get(HOMEPAGE_URL, headers=_HEADERS))
+                except Exception as exc:
+                    if is_egress_failure(exc):
+                        return SearchResult(status=ResultStatus.BLOCKED, offers=[], partial=False, error="homepage failed")
+                    raise
                 init_resp = await with_dns_retry(
                     lambda: session.post(RPC_URL, headers=_HEADERS, json=[["init", _INIT_PARAMS]])
                 )
@@ -97,7 +128,7 @@ class AzimuthDirectAdapter:
                         continue
                     offers.extend(day_offers)
         except Exception:
-            # only the init/session setup itself lands here — _search_day catches its own
+            # only the homepage/init/session setup itself lands here — _search_day catches its own
             # per-date exceptions so one bad date can't discard offers already collected
             # from the others in this same batch.
             return SearchResult(status=ResultStatus.UPSTREAM_ERROR, offers=[], partial=False, error="request failed")

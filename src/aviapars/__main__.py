@@ -17,6 +17,7 @@ from aviapars.adapters.s7_direct import S7DirectAdapter
 from aviapars.adapters.travelpayouts import TravelpayoutsAdapter
 from aviapars.adapters.tutu_avia_direct import TutuAviaDirectAdapter
 from aviapars.adapters.tutu_rail_direct import TutuRailDirectAdapter
+from aviapars.adapters.utair_direct import UtairDirectAdapter
 from aviapars.adapters.yandex_rasp import YandexRaspAdapter
 from aviapars.config import settings
 from aviapars.db.engine import connect
@@ -29,6 +30,7 @@ from aviapars.notify.notifier import Notifier
 from aviapars.scheduler.tick import run_scheduler_loop
 from aviapars.systemd_notify import notify, watchdog_loop
 from aviapars.telegram.bot import create_bot, create_dispatcher, setup_commands
+from aviapars.telegram.manual_prompt import ask_captcha_angle
 
 _WATCHDOG_PING_INTERVAL_S = 100  # aviapars.service sets WatchdogSec=300 — 3x margin
 
@@ -36,7 +38,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("aviapars")
 
 
-def setup_registry(db: aiosqlite.Connection) -> AdapterRegistry:
+def setup_registry(db: aiosqlite.Connection, bot: Bot) -> AdapterRegistry:
     registry = AdapterRegistry(
         db,
         http_concurrency_global=settings.http_concurrency_global,
@@ -82,7 +84,11 @@ def setup_registry(db: aiosqlite.Connection) -> AdapterRegistry:
             )
         )
     if settings.azimuth_enabled:
-        registry.register(AzimuthDirectAdapter(cache_ttl_s=settings.cache_ttl_s.airline_direct))
+        registry.register(
+            AzimuthDirectAdapter(
+                egress_pool=settings.azimuth_egress_pool, cache_ttl_s=settings.cache_ttl_s.airline_direct
+            )
+        )
     if settings.pobeda_enabled:
         registry.register(
             PobedaDirectAdapter(
@@ -102,6 +108,16 @@ def setup_registry(db: aiosqlite.Connection) -> AdapterRegistry:
             S7DirectAdapter(
                 session_getter=lambda: sessions_repo.get("s7_direct"),
                 session_setter=lambda payload, expires_at: sessions_repo.save("s7_direct", payload, expires_at),
+                cache_ttl_s=settings.cache_ttl_s.airline_direct,
+                manual_prompt=lambda shot, dom: ask_captcha_angle(bot, shot, dom),
+            )
+        )
+    if settings.utair_enabled:
+        sessions_repo = SessionsRepo(db)
+        registry.register(
+            UtairDirectAdapter(
+                session_getter=lambda: sessions_repo.get("utair_direct"),
+                session_setter=lambda payload, expires_at: sessions_repo.save("utair_direct", payload, expires_at),
                 cache_ttl_s=settings.cache_ttl_s.airline_direct,
             )
         )
@@ -137,7 +153,7 @@ async def main() -> None:
     await migrate()
 
     async with connect() as db, init_bot() as bot:
-        registry = setup_registry(db)
+        registry = setup_registry(db, bot)
         dp = create_dispatcher()
         notifier = setup_notifier(db, bot, registry)
 

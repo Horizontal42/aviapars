@@ -144,6 +144,11 @@ class Settings(BaseSettings):
     # than an upstream error — see adapters/base.is_egress_failure.
     tutu_egress_pool: list[str | None] = Field(default_factory=list)
 
+    # azimuth_egress_pool — azimuth shares infrastructure with tutu (banned together);
+    # homepage and RPC both answer from the home IP and from European egresses, so the
+    # pool lets it rotate when one blocks.
+    azimuth_egress_pool: list[str | None] = Field(default_factory=list)
+
     # --- per-adapter enable switches ---
     # Every adapter setup_registry() (__main__.py) can register is individually toggleable —
     # flip to False to pull one out of rotation without touching or deleting its code. Started
@@ -174,6 +179,9 @@ class Settings(BaseSettings):
     # signing to force it back on, that's circumventing an access control, not scraping a
     # public page.
     s7_enabled: bool = False
+    # utair_enabled — utair.ru API sits behind a Qrator JS challenge; the adapter
+    # harvests the session token via a browser solve (see utair_direct).
+    utair_enabled: bool = True
 
     @classmethod
     def settings_customise_sources(
