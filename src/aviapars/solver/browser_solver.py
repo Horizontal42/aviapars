@@ -340,11 +340,18 @@ async def _capture_aeroflot_payload(
     The Ngenix challenge sets cookies the search API accepts; a plain replay without
     them is rejected. The fetch originates here, after the challenge has resolved."""
     body = {
-        "routes": f"{origin}.{depart}.{dest}",
+        "routes": [{"origin": origin, "destination": dest, "departure_date": depart}],
         "country": "RU",
         "lang": "ru",
         "adults": int(pax),
         "cabin": "economy",
+        "children": 0,
+        "childrenfrgn": 0,
+        "infants": 0,
+        "award": False,
+        "coupons": [],
+        "vouchers": [],
+        "days": 1,
     }
     text = await page.evaluate(
         """async ([url, body]) => {
