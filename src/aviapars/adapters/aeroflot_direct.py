@@ -166,6 +166,10 @@ class AeroflotDirectAdapter:
         try:
             payload = resp.json()
         except ValueError:
+            content_type = (resp.headers.get("content-type") or "").lower()
+            text = (resp.text or "").lower()
+            if "text/html" in content_type or "ограничен" in text or "ngenix" in text:
+                return [], "blocked"
             return [], "error"
 
         return self._parse_offers(payload, q, depart_date), "ok"

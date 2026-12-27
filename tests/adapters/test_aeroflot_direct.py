@@ -292,3 +292,28 @@ async def test_blocked_egress_rotates_and_is_remembered(monkeypatch: Any) -> Non
     proxies_tried.clear()
     await adapter.search(_query())
     assert proxies_tried == ["socks5h://100.64.0.1:11080"]
+
+
+async def test_html_200_block_page_is_classified_as_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    class HtmlBlockResp:
+        status_code = 200
+        headers = {"content-type": "text/html;charset=utf-8"}
+        text = "<html><title>Доступ к сайту временно ограничен владельцем веб-ресурса.</title></html>"
+
+        def json(self) -> Any:
+            raise ValueError("not json")
+
+    class FakeSession:
+        async def __aenter__(self) -> "FakeSession":
+            return self
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+        async def post(self, *args: Any, **kwargs: Any) -> HtmlBlockResp:
+            return HtmlBlockResp()
+
+    monkeypatch.setattr("aviapars.adapters.aeroflot_direct.AsyncSession", lambda **kwargs: FakeSession())
+    adapter = AeroflotDirectAdapter(egress_pool=[None])
+    result = await adapter.search(_query())
+    assert result.status == ResultStatus.BLOCKED
