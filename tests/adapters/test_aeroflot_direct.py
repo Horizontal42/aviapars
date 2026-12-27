@@ -164,7 +164,7 @@ async def test_search_uses_solver_and_parses_offers(monkeypatch: Any) -> None:
     monkeypatch.setattr(adapter._solver, "solve_multi", fake_solve_multi)
     result = await adapter.search(_query())
 
-    assert seen["target"] == "aeroflot"
+    assert seen["target"] == "aeroflot_multi"
     assert seen["params"] == {"origin": "LED", "dest": "AER", "pax": "1"}
     assert seen["dates"] == ["2026-09-10"]
     assert result.status == ResultStatus.OK

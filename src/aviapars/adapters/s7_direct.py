@@ -128,7 +128,7 @@ class S7DirectAdapter:
             "ALI1": dest_id,
         }
         dates = [d.isoformat() for d in q.dates]
-        solved = await self._solver.solve_multi("s7", base_params, dates, manual=self._manual)
+        solved = await self._solver.solve_multi("s7_multi", base_params, dates, manual=self._manual)
         if solved is None or solved.get("status") == "need_manual":
             return build_search_result([], blocked=True)
 

@@ -95,7 +95,7 @@ class AeroflotDirectAdapter:
 
         base_params = {"origin": q.origin.iata, "dest": q.dest.iata, "pax": str(q.pax)}
         dates = [d.isoformat() for d in q.dates]
-        solved = await self._solver.solve_multi("aeroflot", base_params, dates)
+        solved = await self._solver.solve_multi("aeroflot_multi", base_params, dates)
         if solved is None or solved.get("status") != "ok":
             return build_search_result([], blocked=True)
 

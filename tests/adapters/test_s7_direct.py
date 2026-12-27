@@ -132,7 +132,7 @@ async def test_search_calls_solver_with_deeplink_params_and_parses_payload(monke
     result = await adapter.search(_query())
     assert result.status == ResultStatus.OK
     assert len(result.offers) == 3
-    assert seen["target"] == "s7"
+    assert seen["target"] == "s7_multi"
     assert seen["params"]["AA1"] == "LED"
     assert seen["params"]["DA1"] == "SVX"
     assert "DD1" not in seen["params"]  # the date moved out of params into the dates list
