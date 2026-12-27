@@ -42,6 +42,8 @@ _S7_TIMEOUT_MS = 45000
 _CAPTCHA_WAIT_S = 30
 _SUCCESS_WAIT_MS = 3500
 _AUTO_TARGETS = (0, 90, 0)
+_AEROFLOT_SEARCH_URL = "https://www.aeroflot.ru/sbe/flight-search/api/web/v1/flight/search"
+_AEROFLOT_TIMEOUT_MS = 45000
 
 
 def _reexec_under_xvfb() -> None:
@@ -312,6 +314,99 @@ async def _solve_s7_multi(params: dict[str, str], dates: list[str]) -> dict[str,
             await browser.close()
 
 
+async def _wait_for_aeroflot_challenge(page: Any, timeout_s: int = 30) -> bool:
+    """Wait for the Ngenix silent-JS challenge to resolve.
+
+    The challenge block shows "Доступ к сайту временно ограничен..." until the page's
+    JS solves it; once resolved the real Aeroflot page loads. Returns True once the
+    challenge block is gone."""
+    markers = ("доступ к сайту", "ограничен", "bot-challenge", "ngenix")
+    for _ in range(timeout_s):
+        try:
+            body = await page.inner_text("body", timeout=5000)
+        except Exception:
+            body = ""
+        if not any(m in body.lower() for m in markers):
+            return True
+        await page.wait_for_timeout(1000)
+    return False
+
+
+async def _capture_aeroflot_payload(
+    page: Any, origin: str, dest: str, depart: str, pax: str
+) -> dict[str, Any] | None:
+    """Run the search POST from inside the page so it carries the challenge cookies.
+
+    The Ngenix challenge sets cookies the search API accepts; a plain replay without
+    them is rejected. The fetch originates here, after the challenge has resolved."""
+    body = {
+        "routes": f"{origin}.{depart}.{dest}",
+        "country": "RU",
+        "lang": "ru",
+        "adults": int(pax),
+        "cabin": "economy",
+    }
+    text = await page.evaluate(
+        """async ([url, body]) => {
+            const r = await fetch(url, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+                body: JSON.stringify(body),
+            });
+            return await r.text();
+        }""",
+        [_AEROFLOT_SEARCH_URL, body],
+    )
+    try:
+        parsed: dict[str, Any] = json.loads(text)
+        return parsed
+    except ValueError:
+        return None
+
+
+async def _solve_aeroflot_multi(params: dict[str, str], dates: list[str]) -> dict[str, Any]:
+    """One browser session for every date in `dates`.
+
+    The Ngenix challenge is solved once — on the first date — and the solved session is
+    reused for the rest, so a multi-date search costs one challenge solve. Each date's
+    payload is captured from inside the page, which carries the challenge cookies. A
+    date whose capture fails is reported as {"date", "blocked": true} rather than
+    sinking the whole window."""
+    from patchright.async_api import async_playwright
+
+    origin = params["origin"]
+    dest = params["dest"]
+    pax = params.get("pax", "1")
+
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            headless=False, args=["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]
+        )
+        try:
+            page = await browser.new_page()
+            results: list[dict[str, Any]] = []
+            challenge_solved = False
+            for depart in dates:
+                url = (
+                    f"https://www.aeroflot.ru/ru-ru/sb/search?adults={pax}&infants=0&children=0"
+                    f"&childrenfrgn=0&childrenaward=0&cabin=economy&routes={origin}.{depart}.{dest}"
+                )
+                await page.goto(url, wait_until="domcontentloaded", timeout=_AEROFLOT_TIMEOUT_MS)
+                if not challenge_solved:
+                    if not await _wait_for_aeroflot_challenge(page):
+                        results.append({"date": depart, "blocked": True})
+                        continue
+                    challenge_solved = True
+                payload = await _capture_aeroflot_payload(page, origin, dest, depart, pax)
+                if payload is None:
+                    results.append({"date": depart, "blocked": True})
+                else:
+                    results.append({"date": depart, "payload": payload})
+            return {"status": "ok", "results": results}
+        finally:
+            await browser.close()
+
+
 async def _solve_utair() -> dict[str, Any]:
     from patchright.async_api import async_playwright
 
@@ -366,6 +461,12 @@ async def _main() -> int:
                 result = {"error": "s7_multi requires dates=D1,D2,..."}
             else:
                 result = await _solve_s7_multi(params, dates)
+        elif target == "aeroflot_multi":
+            dates = [d for d in params.pop("dates", "").split(",") if d]
+            if not dates:
+                result = {"error": "aeroflot_multi requires dates=D1,D2,..."}
+            else:
+                result = await _solve_aeroflot_multi(params, dates)
         elif target == "utair":
             result = await _solve_utair()
         else:

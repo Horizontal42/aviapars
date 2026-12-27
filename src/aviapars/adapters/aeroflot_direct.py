@@ -3,15 +3,12 @@ from __future__ import annotations
 import hashlib
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import urlencode
 
-from curl_cffi.requests import AsyncSession
+import aiohttp
 
 from aviapars.adapters.base import (
-    CURL_FORCE_IPV4,
-    MAX_EGRESS_ATTEMPTS_PER_CALL,
-    EgressPool,
     HealthStatus,
     Leg,
     Mode,
@@ -23,31 +20,26 @@ from aviapars.adapters.base import (
     SearchResult,
     Tier,
     build_search_result,
-    is_egress_failure,
     probe_dates_total_timeout_s,
-    with_dns_retry,
 )
+from aviapars.solver.client import BrowserSolverClient
 
-SEARCH_URL = "https://www.aeroflot.ru/sbe/flight-search/api/web/v1/flight/search"
-_HEADERS = {
-    "Content-Type": "application/json",
-    "Accept": "application/json, text/plain, */*",
-    "Accept-Language": "ru-RU,ru;q=0.9",
-    "Origin": "https://www.aeroflot.ru",
-    "Referer": "https://www.aeroflot.ru/ru-ru/sb/search",
-    "X-Client-Type": "web-client",
-}
+SEARCH_URL_HOST = "https://www.aeroflot.ru"
 
 
 class AeroflotDirectAdapter:
     """Confirmation-tier direct scrape of Aeroflot Group's shared booking search.
 
-    No JS-challenge, no cookies, no session — verified live (2026-08-17) that a
-    single stateless POST with Chrome TLS impersonation (curl_cffi) returns real
-    fares; plain curl gets a 503 WAF block page, so the antibot here is TLS-
-    fingerprint-only, same class as `rzd_direct`/`travelpayouts`, not the
-    ServicePipe-style challenge that forces `s7_direct` to keep a browser
-    fallback.
+    The site fronts an Ngenix silent-JS bot challenge: the old assumption that the
+    antibot was TLS-fingerprint-only (so a stateless curl_cffi POST with a Chrome
+    fingerprint returns real fares) was wrong — verified live that the challenge
+    requires executing the page's JavaScript, and a plain replay is rejected with a 503
+    or a 200 challenge block. The only path that works is driving the real search from
+    inside the live page — that is what the browser solver subprocess does:
+    non-headless chromium under xvfb-run lets the Ngenix challenge resolve on its own
+    (no captcha image, no manual prompt), then the search POST is replayed from the
+    page's own fetch, which carries the challenge cookies. One browser session covers
+    the whole date window, so a multi-date search costs one challenge solve.
 
     Group-shared inventory is the whole point of this adapter: Aeroflot's own
     search surfaces flights it markets (`marketing_airline_code`) but that
@@ -68,22 +60,18 @@ class AeroflotDirectAdapter:
     countries: frozenset[str] | None = None  # group flies international routes too
     supports_batch_dates = False
     request_timeout_s = 20
-    # one POST per probe date, nothing before the loop — doubled because a blocked egress
-    # makes the pool replay the whole loop through the next one
-    total_timeout_s = probe_dates_total_timeout_s(
-        request_timeout_s, egress_attempts=MAX_EGRESS_ATTEMPTS_PER_CALL
-    )
+    # Not a class constant like every other adapter's: the browser solve is a
+    # constructor param, and it is the single biggest term in this adapter's worst case.
+    total_timeout_s: int
 
-    def __init__(
-        self,
-        *,
-        egress_pool: Iterable[str | None] = (),
-        rate_limit: RateLimitPolicy | None = None,
-        cache_ttl_s: int = 1800,
-    ) -> None:
-        self.rate_limit = rate_limit or RateLimitPolicy(min_interval_s=15.0)
+    def __init__(self, *, cache_ttl_s: int = 1800, solver_timeout_s: float = 180) -> None:
+        self.rate_limit = RateLimitPolicy(min_interval_s=15.0)
         self.default_cache_ttl_s = cache_ttl_s
-        self._egress = EgressPool(egress_pool)
+        self._solver = BrowserSolverClient(timeout_s=solver_timeout_s)
+        # One browser session for the whole date window: the Ngenix challenge is solved
+        # once and the solved session is reused across every date, so a multi-date
+        # search costs one solve instead of one per date.
+        self.total_timeout_s = probe_dates_total_timeout_s(self.request_timeout_s, setup_s=solver_timeout_s)
 
     def _deep_link(self, q: SearchQuery, depart_date: date) -> str:
         """Same query shape as a real user's search — captured verbatim from
@@ -105,74 +93,23 @@ class AeroflotDirectAdapter:
         if not q.origin.iata or not q.dest.iata or not q.dates:
             return SearchResult(status=ResultStatus.EMPTY, offers=[], partial=False, error="missing iata/date")
 
-        return await self._egress.run(lambda proxy_url: self._search_via(q, proxy_url))
-
-    async def _search_via(self, q: SearchQuery, proxy_url: str | None) -> SearchResult:
-        session_kwargs: dict[str, Any] = {
-            "impersonate": "chrome",
-            "timeout": self.request_timeout_s,
-            "curl_options": CURL_FORCE_IPV4,
-        }
-        if proxy_url:
-            session_kwargs["proxy"] = proxy_url
+        base_params = {"origin": q.origin.iata, "dest": q.dest.iata, "pax": str(q.pax)}
+        dates = [d.isoformat() for d in q.dates]
+        solved = await self._solver.solve_multi("aeroflot", base_params, dates)
+        if solved is None or solved.get("status") != "ok":
+            return build_search_result([], blocked=True)
 
         offers: list[Offer] = []
         blocked = False
-        partial = False
-        async with AsyncSession(**session_kwargs) as session:
-            for depart_date in q.dates:
-                day_offers, outcome = await self._search_day(session, q, depart_date)
-                if outcome == "blocked":
-                    blocked = True
-                    continue
-                if outcome == "error":
-                    partial = True
-                    continue
-                offers.extend(day_offers)
+        for entry in solved.get("results") or []:
+            depart = entry.get("date")
+            payload = entry.get("payload")
+            if not isinstance(depart, str) or not isinstance(payload, dict):
+                blocked = True
+                continue
+            offers.extend(self._parse_offers(payload, q, date.fromisoformat(depart)))
 
-        return build_search_result(offers, blocked=blocked, partial=partial)
-
-    async def _search_day(self, session: Any, q: SearchQuery, depart_date: date) -> tuple[list[Offer], str]:
-        """Returns (offers, outcome) where outcome is "ok" (incl. legitimately empty),
-        "blocked" (503 or a connection that never completed), or "error" (parse/other
-        failure) — mirrors rzd_direct's per-day result so one bad date in the window
-        doesn't sink the whole cycle."""
-        body = {
-            "routes": [
-                {"origin": q.origin.iata, "destination": q.dest.iata, "departure_date": depart_date.isoformat()}
-            ],
-            "country": "RU",
-            "lang": "ru",
-            "adults": q.pax,
-            "cabin": "economy",
-            "children": 0,
-            "childrenfrgn": 0,
-            "infants": 0,
-            "award": False,
-            "coupons": [],
-            "vouchers": [],
-            "days": 1,
-        }
-
-        try:
-            resp = await with_dns_retry(lambda: session.post(SEARCH_URL, headers=_HEADERS, json=body))
-        except Exception as exc:
-            return [], "blocked" if is_egress_failure(exc) else "error"
-
-        if resp.status_code == 503:
-            return [], "blocked"
-        if resp.status_code != 200:
-            return [], "error"
-        try:
-            payload = resp.json()
-        except ValueError:
-            content_type = (resp.headers.get("content-type") or "").lower()
-            text = (resp.text or "").lower()
-            if "text/html" in content_type or "ограничен" in text or "ngenix" in text:
-                return [], "blocked"
-            return [], "error"
-
-        return self._parse_offers(payload, q, depart_date), "ok"
+        return build_search_result(offers, blocked=blocked)
 
     def _parse_offers(self, payload: dict[str, Any], q: SearchQuery, depart_date: date) -> list[Offer]:
         offers: list[Offer] = []
@@ -242,16 +179,12 @@ class AeroflotDirectAdapter:
         )
 
     async def health_check(self) -> HealthStatus:
-        probe = SearchQuery(
-            origin=PlaceRef(place_id=0, iata="LED", yandex_code=None, rzd_code=None, city_id=None),
-            dest=PlaceRef(place_id=0, iata="SVO", yandex_code=None, rzd_code=None, city_id=None),
-            dates=(date.today() + timedelta(days=14),),
-            pax=1,
-            mode=Mode.PLANE,
-        )
         try:
-            result = await self.search(probe)
-            return HealthStatus(ok=result.status in (ResultStatus.OK, ResultStatus.EMPTY))
+            async with aiohttp.ClientSession() as session:
+                async with session.get(
+                    SEARCH_URL_HOST, timeout=aiohttp.ClientTimeout(total=self.request_timeout_s)
+                ) as resp:
+                    return HealthStatus(ok=resp.status < 500)
         except Exception as exc:  # health_check should never crash the caller (§5 rule 1 spirit)
             return HealthStatus(ok=False, detail=str(exc))
 

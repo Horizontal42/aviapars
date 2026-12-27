@@ -79,7 +79,6 @@ def setup_registry(db: aiosqlite.Connection, bot: Bot) -> AdapterRegistry:
     if settings.aeroflot_enabled:
         registry.register(
             AeroflotDirectAdapter(
-                egress_pool=settings.aeroflot_egress_pool,
                 cache_ttl_s=settings.cache_ttl_s.airline_direct,
             )
         )
