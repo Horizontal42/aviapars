@@ -172,6 +172,8 @@ class AzimuthDirectAdapter:
             payload = resp.json()
         except ValueError:
             return [], "error"
+        if not isinstance(payload, list):
+            return [], "error"
 
         return self._parse_offers(payload, q, depart_date), "ok"
 
@@ -179,8 +181,11 @@ class AzimuthDirectAdapter:
         offers: list[Offer] = []
         now = datetime.now(timezone.utc)
 
-        call_result = next((c["result"] for c in payload if c.get("method") == "get-availability"), None)
-        if not call_result:
+        call_result = next(
+            (c.get("result") for c in payload if isinstance(c, dict) and c.get("method") == "get-availability"),
+            None,
+        )
+        if not isinstance(call_result, dict):
             return offers
         directions = call_result.get("directions") or []
 
