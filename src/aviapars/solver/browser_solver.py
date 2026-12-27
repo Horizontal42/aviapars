@@ -66,8 +66,8 @@ def _estimate_angle(png: bytes) -> int:
     so the dominant gradient direction is the image's own tilt."""
     import io
 
-    import numpy as np  # type: ignore[import-not-found]
-    from PIL import Image  # type: ignore[import-not-found]
+    import numpy as np
+    from PIL import Image
 
     arr = np.asarray(Image.open(io.BytesIO(png)).convert("L"), dtype=np.float64)
     gy, gx = np.gradient(arr)

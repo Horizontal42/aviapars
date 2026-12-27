@@ -40,6 +40,15 @@ platform = "linux"  # deploys to Ubuntu only (§11) — dev happens on Windows, 
 module = "patchright.*"
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# optional dep (solver extra) — same rationale as patchright above
+module = "numpy"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "PIL.*"
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
