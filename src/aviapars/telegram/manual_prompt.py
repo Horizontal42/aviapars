@@ -23,11 +23,17 @@ _pending: asyncio.Future[int] | None = None
 
 
 class _AdminMessage(BaseFilter):
-    """Only the admin's messages may answer a pending prompt — everyone else's must
-    fall through to the wizard routers untouched."""
+    """Only the admin's messages may answer a pending prompt — everyone else's (and
+    the admin's own messages when no prompt is active) must fall through to the wizard
+    routers untouched."""
 
     async def __call__(self, message: Message) -> bool:
-        return message.from_user is not None and message.from_user.id == settings.admin_tg_id
+        return (
+            _pending is not None
+            and not _pending.done()
+            and message.from_user is not None
+            and message.from_user.id == settings.admin_tg_id
+        )
 
 
 async def ask_captcha_angle(bot: Bot, screenshot_b64: str, dom: int) -> int | None:
@@ -57,8 +63,7 @@ async def ask_captcha_angle(bot: Bot, screenshot_b64: str, dom: int) -> int | No
 
 @router.message(_AdminMessage())
 async def on_admin_reply(message: Message) -> None:
-    if _pending is None or _pending.done():
-        return
+    assert _pending is not None and not _pending.done()  # guaranteed by _AdminMessage
     text = (message.text or "").strip()
     try:
         angle = int(text) % 360
