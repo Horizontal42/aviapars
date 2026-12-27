@@ -208,11 +208,23 @@ class AzimuthDirectAdapter:
                     arr_local = None
                     if seg.get("arrival_date") and seg.get("arrival_time"):
                         arr_local = datetime.strptime(seg["arrival_date"] + " " + seg["arrival_time"], "%d.%m.%Y %H:%M")
+                    dep_code = seg.get("departure_airport_code")
+                    arr_code = seg.get("arrival_airport_code")
+                    from_place = (
+                        PlaceRef(place_id=0, iata=dep_code, yandex_code=None, rzd_code=None, city_id=None)
+                        if dep_code and dep_code != q.origin.iata
+                        else q.origin
+                    )
+                    to_place = (
+                        PlaceRef(place_id=0, iata=arr_code, yandex_code=None, rzd_code=None, city_id=None)
+                        if arr_code and arr_code != q.dest.iata
+                        else q.dest
+                    )
                     legs.append(
                         Leg(
                             mode=Mode.PLANE,
-                            from_place=q.origin,
-                            to_place=q.dest,
+                            from_place=from_place,
+                            to_place=to_place,
                             depart_utc=dep_utc,
                             depart_local=dep_local,
                             carrier=seg.get("ak_full_name"),
