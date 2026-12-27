@@ -53,11 +53,15 @@ def _is_forwardable(addr: str) -> bool:
 async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     try:
         _ver, nmethods = await reader.readexactly(2)
+        if _ver != 5:
+            return
         await reader.readexactly(nmethods)
         writer.write(b"\x05\x00")  # no-auth selected
         await writer.drain()
 
         _ver, _cmd, _rsv, atyp = await reader.readexactly(4)
+        if _ver != 5:
+            return
         if atyp == 1:  # IPv4
             addr = socket.inet_ntoa(await reader.readexactly(4))
         elif atyp == 3:  # domain name
@@ -88,8 +92,9 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) ->
             writer.close()
             return
 
+        target_ip = next(iter(resolved))
         try:
-            remote_reader, remote_writer = await asyncio.wait_for(asyncio.open_connection(addr, port), timeout=15)
+            remote_reader, remote_writer = await asyncio.wait_for(asyncio.open_connection(target_ip, port), timeout=15)
         except Exception:
             writer.write(b"\x05\x01\x00\x01\x00\x00\x00\x00\x00\x00")
             await writer.drain()
@@ -111,12 +116,20 @@ async def _handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) ->
                 pass
             finally:
                 w.close()
+                try:
+                    await w.wait_closed()
+                except Exception:
+                    pass
 
         await asyncio.gather(pipe(reader, remote_writer), pipe(remote_reader, writer), return_exceptions=True)
     except Exception:
         pass
     finally:
         writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
 
 
 async def main() -> None:
