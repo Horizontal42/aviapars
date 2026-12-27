@@ -203,11 +203,11 @@ async def test_mock_api_s7_location_and_defensive_parse(monkeypatch: pytest.Monk
         # Inject a broken available solution missing pricing — must be ignored, not crash
         payload["optionSets"][0]["flightOptions"][0]["solutions"]["BROKEN"] = {"available": True}
 
-        async def fake_solve(target: str, params: dict[str, str], *, manual: Any = None) -> dict[str, Any]:
+        async def fake_solve_multi(target: str, params: dict[str, str], dates: list[str], *, manual: Any = None) -> dict[str, Any]:
             assert params["DLI1"] == "12345"  # converted from int via str()
-            return {"status": "ok", "payload": payload}
+            return {"status": "ok", "results": [{"date": dates[0], "payload": payload}]}
 
-        monkeypatch.setattr(adapter._solver, "solve", fake_solve)
+        monkeypatch.setattr(adapter._solver, "solve_multi", fake_solve_multi)
         q = SearchQuery(origin=_place(1, "SVX"), dest=_place(2, "LED"), dates=(date(2026, 8, 19),), pax=1, mode=Mode.PLANE)
         res = await adapter.search(q)
         assert res.status == ResultStatus.OK

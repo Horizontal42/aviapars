@@ -115,19 +115,19 @@ async def test_missing_dates_returns_empty() -> None:
 async def test_search_calls_solver_with_deeplink_params_and_parses_payload(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = S7DirectAdapter()
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    offers = adapter._parse_offers(payload, _query(), date(2026, 8, 19))
     seen: dict[str, Any] = {}
 
     async def fake_resolve(self: S7DirectAdapter, session: Any, iata: str) -> str:
         return f"loc-{iata}"
 
-    async def fake_solve(target: str, params: dict[str, str], *, manual: Any = None) -> dict[str, Any]:
+    async def fake_solve_multi(target: str, params: dict[str, str], dates: list[str], *, manual: Any = None) -> dict[str, Any]:
         seen["target"] = target
         seen["params"] = params
-        return {"status": "ok", "cookies": {}, "payload": payload}
+        seen["dates"] = dates
+        return {"status": "ok", "results": [{"date": dates[0], "payload": payload}]}
 
     monkeypatch.setattr(S7DirectAdapter, "_resolve_location_id", fake_resolve)
-    monkeypatch.setattr(adapter._solver, "solve", fake_solve)
+    monkeypatch.setattr(adapter._solver, "solve_multi", fake_solve_multi)
 
     result = await adapter.search(_query())
     assert result.status == ResultStatus.OK
@@ -135,7 +135,8 @@ async def test_search_calls_solver_with_deeplink_params_and_parses_payload(monke
     assert seen["target"] == "s7"
     assert seen["params"]["AA1"] == "LED"
     assert seen["params"]["DA1"] == "SVX"
-    assert seen["params"]["DD1"] == "2026-08-19"
+    assert "DD1" not in seen["params"]  # the date moved out of params into the dates list
+    assert seen["dates"] == ["2026-08-19"]
     assert seen["params"]["DLI1"] == "loc-SVX"
     assert seen["params"]["ALI1"] == "loc-LED"
 
@@ -146,11 +147,11 @@ async def test_solver_failure_reports_blocked(monkeypatch: pytest.MonkeyPatch) -
     async def fake_resolve(self: S7DirectAdapter, session: Any, iata: str) -> str:
         return f"loc-{iata}"
 
-    async def fake_solve(target: str, params: dict[str, str], *, manual: Any = None) -> None:
+    async def fake_solve_multi(target: str, params: dict[str, str], dates: list[str], *, manual: Any = None) -> None:
         return None
 
     monkeypatch.setattr(S7DirectAdapter, "_resolve_location_id", fake_resolve)
-    monkeypatch.setattr(adapter._solver, "solve", fake_solve)
+    monkeypatch.setattr(adapter._solver, "solve_multi", fake_solve_multi)
 
     result = await adapter.search(_query())
     assert result.status == ResultStatus.BLOCKED
@@ -162,11 +163,11 @@ async def test_need_manual_without_prompt_reports_blocked(monkeypatch: pytest.Mo
     async def fake_resolve(self: S7DirectAdapter, session: Any, iata: str) -> str:
         return f"loc-{iata}"
 
-    async def fake_solve(target: str, params: dict[str, str], *, manual: Any = None) -> dict[str, Any]:
+    async def fake_solve_multi(target: str, params: dict[str, str], dates: list[str], *, manual: Any = None) -> dict[str, Any]:
         return {"status": "need_manual", "screenshot_b64": "abc", "dom": 42}
 
     monkeypatch.setattr(S7DirectAdapter, "_resolve_location_id", fake_resolve)
-    monkeypatch.setattr(adapter._solver, "solve", fake_solve)
+    monkeypatch.setattr(adapter._solver, "solve_multi", fake_solve_multi)
 
     result = await adapter.search(_query())
     assert result.status == ResultStatus.BLOCKED
@@ -190,26 +191,52 @@ async def test_manual_prompt_without_injection_returns_none() -> None:
     assert await adapter._manual({"screenshot_b64": "abc", "dom": 42}) is None
 
 
-async def test_multiple_dates_each_get_their_own_solver_call(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_multiple_dates_share_one_solver_session(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = S7DirectAdapter()
     payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    offers = adapter._parse_offers(payload, _query(), date(2026, 8, 19))
-    seen_dates: list[str] = []
+    calls: list[list[str]] = []
 
     async def fake_resolve(self: S7DirectAdapter, session: Any, iata: str) -> str:
         return f"loc-{iata}"
 
-    async def fake_solve(target: str, params: dict[str, str], *, manual: Any = None) -> dict[str, Any]:
-        seen_dates.append(params["DD1"])
-        return {"status": "ok", "cookies": {}, "payload": payload}
+    async def fake_solve_multi(target: str, params: dict[str, str], dates: list[str], *, manual: Any = None) -> dict[str, Any]:
+        calls.append(list(dates))
+        return {"status": "ok", "results": [{"date": d, "payload": payload} for d in dates]}
 
     monkeypatch.setattr(S7DirectAdapter, "_resolve_location_id", fake_resolve)
-    monkeypatch.setattr(adapter._solver, "solve", fake_solve)
+    monkeypatch.setattr(adapter._solver, "solve_multi", fake_solve_multi)
 
     dates = (date(2026, 8, 19), date(2026, 8, 20), date(2026, 8, 21))
     q = SearchQuery(origin=_origin(), dest=_dest(), dates=dates, pax=1, mode=Mode.PLANE)
     result = await adapter.search(q)
 
-    assert seen_dates == ["2026-08-19", "2026-08-20", "2026-08-21"]
+    # one solver call for the whole window, not one per date — the captcha is solved once
+    assert calls == [["2026-08-19", "2026-08-20", "2026-08-21"]]
     assert result.status == ResultStatus.OK
     assert len(result.offers) == 9  # 3 offers per date x 3 dates
+
+
+async def test_partial_results_keep_good_dates_and_flag_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = S7DirectAdapter()
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+    async def fake_resolve(self: S7DirectAdapter, session: Any, iata: str) -> str:
+        return f"loc-{iata}"
+
+    async def fake_solve_multi(target: str, params: dict[str, str], dates: list[str], *, manual: Any = None) -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "results": [
+                {"date": "2026-08-19", "payload": payload},
+                {"date": "2026-08-20", "blocked": True},
+            ],
+        }
+
+    monkeypatch.setattr(S7DirectAdapter, "_resolve_location_id", fake_resolve)
+    monkeypatch.setattr(adapter._solver, "solve_multi", fake_solve_multi)
+
+    q = SearchQuery(origin=_origin(), dest=_dest(), dates=(date(2026, 8, 19), date(2026, 8, 20)), pax=1, mode=Mode.PLANE)
+    result = await adapter.search(q)
+    # the good date's offers survive; the blocked date does not sink the whole window
+    assert result.status == ResultStatus.OK
+    assert len(result.offers) == 3

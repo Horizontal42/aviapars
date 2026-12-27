@@ -112,3 +112,42 @@ async def test_error_line_returns_none(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
     assert await BrowserSolverClient().solve("s7", {}) is None
+
+
+async def test_solve_multi_passes_dates_as_trailing_arg(monkeypatch: pytest.MonkeyPatch) -> None:
+    proc = _FakeProc([_line({"status": "ok", "results": [{"date": "2026-08-19", "payload": {"a": 1}}]})])
+    seen_cmd: list[list[str]] = []
+
+    async def fake_exec(*cmd: Any, **kwargs: Any) -> _FakeProc:
+        seen_cmd.append(list(cmd))
+        return proc
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    result = await BrowserSolverClient().solve_multi("s7", {"AA1": "LED"}, ["2026-08-19", "2026-08-20"])
+    assert result == {"status": "ok", "results": [{"date": "2026-08-19", "payload": {"a": 1}}]}
+    assert seen_cmd[0][3] == "s7"
+    assert seen_cmd[0][-1] == "dates=2026-08-19,2026-08-20"
+
+
+async def test_solve_multi_need_manual_feeds_angle_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    proc = _FakeProc(
+        [
+            _line({"status": "need_manual", "screenshot_b64": "abc", "dom": 42}),
+            _line({"status": "ok", "results": [{"date": "2026-08-19", "payload": {}}]}),
+        ]
+    )
+
+    async def fake_exec(*cmd: Any, **kwargs: Any) -> _FakeProc:
+        return proc
+
+    seen: list[dict[str, Any]] = []
+
+    async def manual(info: dict[str, Any]) -> int:
+        seen.append(info)
+        return 137
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    result = await BrowserSolverClient().solve_multi("s7", {}, ["2026-08-19"], manual=manual)
+    assert result == {"status": "ok", "results": [{"date": "2026-08-19", "payload": {}}]}
+    assert seen == [{"status": "need_manual", "screenshot_b64": "abc", "dom": 42}]
+    assert proc.stdin.written == [b"137\n"]

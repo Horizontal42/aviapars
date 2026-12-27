@@ -13,6 +13,11 @@ Targets:
   estimate fails, prints {"status": "need_manual", "screenshot_b64": ..., "dom": ...}
   as the first stdout line and waits for an integer angle (degrees, 0-360) on stdin
   before printing the final result line.
+- s7_multi: same as s7 but for a whole window of dates in ONE browser session — the
+  captcha is solved once and reused, so a multi-date search costs one solve (and at
+  most one manual prompt) instead of one per date. Takes the shared search params as
+  k=v plus `dates=D1,D2,...`; prints {"status": "ok", "results": [{"date", "payload"}
+  | {"date", "blocked"}, ...]} as the single final line.
 - utair: loads www.utair.ru and harvests the SPA's localStorage access token plus
   the Qrator cookies the b.utair.ru API accepts.
 
@@ -161,6 +166,74 @@ async def _capture_s7_payload(page: Any) -> dict[str, Any] | None:
     }
 
 
+async def _solve_captcha(page: Any, url: str, *, manual: bool = True) -> bool:
+    """Drive the Group-IB rotated-image captcha to success.
+
+    Tries the automatic angle estimate across `_AUTO_TARGETS` first; on failure falls
+    back to the manual admin prompt — but only when `manual` is True. A later date
+    re-using an already-passed session calls this with `manual=False`, so the admin is
+    never re-prompted for a session that was already cleared. Returns True once the
+    captcha is solved (or the page was already past it)."""
+    solved = False
+    last_dom = 0
+    for target in _AUTO_TARGETS:
+        try:
+            img = await page.query_selector(".captcha-img")
+            if img is None:
+                break
+            shot = await img.screenshot()
+            last_dom = _estimate_angle(shot)
+            correction = (target - last_dom) % 180
+            await _drag_captcha(page, correction / 360)
+            await page.wait_for_timeout(_SUCCESS_WAIT_MS)
+            if await _s7_success(page):
+                solved = True
+                break
+        except Exception:
+            pass  # navigation mid-drag — counts as a failed attempt
+        await page.goto(url, wait_until="domcontentloaded", timeout=_S7_TIMEOUT_MS)
+        if not await _wait_for_captcha(page):
+            break
+
+    if not solved:
+        if await _s7_success(page):
+            solved = True
+    if not solved and manual:
+        img = None
+        try:
+            img = await page.query_selector(".captcha-img")
+        except Exception:
+            pass
+        if img is None:
+            return False  # captcha vanished before the manual fallback
+        shot = await img.screenshot()
+        try:
+            last_dom = _estimate_angle(shot)
+        except Exception:
+            pass
+        print(
+            json.dumps(
+                {
+                    "status": "need_manual",
+                    "screenshot_b64": base64.b64encode(shot).decode(),
+                    "dom": last_dom,
+                }
+            ),
+            flush=True,
+        )
+        line = await asyncio.to_thread(sys.stdin.readline)
+        try:
+            angle = int(line.strip())
+        except ValueError:
+            return False
+        await _drag_captcha(page, angle / 360)
+        await page.wait_for_timeout(_SUCCESS_WAIT_MS)
+        if not await _s7_success(page):
+            return False
+        solved = True
+    return solved
+
+
 async def _solve_s7(params: dict[str, str]) -> dict[str, Any]:
     from patchright.async_api import async_playwright
 
@@ -182,68 +255,59 @@ async def _solve_s7(params: dict[str, str]) -> dict[str, Any]:
                     return {"error": "neither captcha nor search page appeared"}
 
             if has_captcha:
-                solved = False
-                last_dom = 0
-                for target in _AUTO_TARGETS:
-                    try:
-                        img = await page.query_selector(".captcha-img")
-                        if img is None:
-                            break
-                        shot = await img.screenshot()
-                        last_dom = _estimate_angle(shot)
-                        correction = (target - last_dom) % 180
-                        await _drag_captcha(page, correction / 360)
-                        await page.wait_for_timeout(_SUCCESS_WAIT_MS)
-                        if await _s7_success(page):
-                            solved = True
-                            break
-                    except Exception:
-                        pass  # navigation mid-drag — counts as a failed attempt
-                    await page.goto(url, wait_until="domcontentloaded", timeout=_S7_TIMEOUT_MS)
-                    if not await _wait_for_captcha(page):
-                        break
-
-                if not solved:
-                    if await _s7_success(page):
-                        solved = True
-                if not solved:
-                    img = None
-                    try:
-                        img = await page.query_selector(".captcha-img")
-                    except Exception:
-                        pass
-                    if img is None:
-                        return {"error": "captcha vanished before the manual fallback"}
-                    shot = await img.screenshot()
-                    try:
-                        last_dom = _estimate_angle(shot)
-                    except Exception:
-                        pass
-                    print(
-                        json.dumps(
-                            {
-                                "status": "need_manual",
-                                "screenshot_b64": base64.b64encode(shot).decode(),
-                                "dom": last_dom,
-                            }
-                        ),
-                        flush=True,
-                    )
-                    line = await asyncio.to_thread(sys.stdin.readline)
-                    try:
-                        angle = int(line.strip())
-                    except ValueError:
-                        return {"error": f"manual angle not an integer: {line!r}"}
-                    await _drag_captcha(page, angle / 360)
-                    await page.wait_for_timeout(_SUCCESS_WAIT_MS)
-                    if not await _s7_success(page):
-                        return {"error": "manual drag did not solve the captcha"}
+                if not await _solve_captcha(page, url):
+                    return {"error": "captcha not solved"}
 
             captured = await _capture_s7_payload(page)
             if captured is None:
                 return {"error": "search page loaded but payload could not be captured"}
             captured["status"] = "ok"
             return captured
+        finally:
+            await browser.close()
+
+
+async def _solve_s7_multi(params: dict[str, str], dates: list[str]) -> dict[str, Any]:
+    """One browser session for every date in `dates`.
+
+    The captcha is solved once — on the first date that shows it — and the solved
+    session is reused for the rest, so a multi-date search costs one solve (and at
+    most one manual prompt) instead of one per date. Each date's payload is captured
+    from inside the page, where the antibot SDK signs the request. A date whose
+    capture fails, or that re-challenges and cannot be re-solved automatically, is
+    reported as {"date", "blocked": true} rather than sinking the whole window."""
+    from patchright.async_api import async_playwright
+
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            headless=False, args=["--disable-gpu", "--disable-dev-shm-usage", "--no-sandbox"]
+        )
+        try:
+            page = await browser.new_page()
+            results: list[dict[str, Any]] = []
+            captcha_solved = False
+            for depart in dates:
+                day_params = dict(params)
+                day_params["DD1"] = depart
+                url = f"{_S7_URL}?{urlencode(day_params)}"
+                await page.goto(url, wait_until="domcontentloaded", timeout=_S7_TIMEOUT_MS)
+
+                if await _wait_for_captcha(page):
+                    # The first date that shows a captcha solves it (auto, then manual
+                    # once); a later date that re-challenges only gets the automatic
+                    # path, so an already-passed session never re-prompts the admin.
+                    solved = await _solve_captcha(page, url, manual=not captcha_solved)
+                    captcha_solved = captcha_solved or solved
+                    if not solved:
+                        results.append({"date": depart, "blocked": True})
+                        continue
+
+                captured = await _capture_s7_payload(page)
+                if captured is None:
+                    results.append({"date": depart, "blocked": True})
+                else:
+                    results.append({"date": depart, "payload": captured["payload"]})
+            return {"status": "ok", "results": results}
         finally:
             await browser.close()
 
@@ -296,6 +360,12 @@ async def _main() -> int:
     try:
         if target == "s7":
             result = await _solve_s7(params)
+        elif target == "s7_multi":
+            dates = [d for d in params.pop("dates", "").split(",") if d]
+            if not dates:
+                result = {"error": "s7_multi requires dates=D1,D2,..."}
+            else:
+                result = await _solve_s7_multi(params, dates)
         elif target == "utair":
             result = await _solve_utair()
         else:

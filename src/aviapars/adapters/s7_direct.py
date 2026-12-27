@@ -91,10 +91,11 @@ class S7DirectAdapter:
         self._manual_prompt = manual_prompt
         self._solver = BrowserSolverClient(timeout_s=solver_timeout_s)
         self._location_id_cache: dict[str, str] = {}
-        # One browser solve per probe date (each date is its own deep-link search),
-        # preceded by 2 location lookups (memoised after the first call). Without the
-        # solve term a single challenge could eat the entire budget and the outer
-        # asyncio.timeout would throw away offers that were already collected.
+        # One browser session for the whole date window: the captcha is solved once and
+        # reused across every date, preceded by 2 location lookups (memoised after the
+        # first call). The solve term is the single biggest cost — a single challenge
+        # could eat the entire budget and the outer asyncio.timeout would throw away
+        # offers that were already collected.
         self.total_timeout_s = probe_dates_total_timeout_s(
             self.request_timeout_s, setup_s=2 * self.request_timeout_s + solver_timeout_s
         )
@@ -111,32 +112,36 @@ class S7DirectAdapter:
         if origin_id is None or dest_id is None:
             return SearchResult(status=ResultStatus.EMPTY, offers=[], partial=False, error="location not found")
 
+        # One browser session for the whole date window: the captcha is solved once and
+        # reused across every date, so a multi-date search costs one solve (and at most
+        # one manual prompt) instead of one per date.
+        base_params = {
+            "AA1": q.dest.iata,
+            "DA1": q.origin.iata,
+            "CUR": q.currency,
+            "TA": str(q.pax),
+            "TC": "0",
+            "LAN": "ru",
+            "FSC1": "1",
+            "FLC": "1",
+            "DLI1": origin_id,
+            "ALI1": dest_id,
+        }
+        dates = [d.isoformat() for d in q.dates]
+        solved = await self._solver.solve_multi("s7", base_params, dates, manual=self._manual)
+        if solved is None or solved.get("status") == "need_manual":
+            return build_search_result([], blocked=True)
+
         offers: list[Offer] = []
         blocked = False
-        for depart_date in q.dates:
-            params = {
-                "AA1": q.dest.iata,
-                "DA1": q.origin.iata,
-                "CUR": q.currency,
-                "TA": str(q.pax),
-                "TC": "0",
-                "DD1": depart_date.isoformat(),
-                "LAN": "ru",
-                "FSC1": "1",
-                "FLC": "1",
-                "DLI1": origin_id,
-                "ALI1": dest_id,
-            }
-            solved = await self._solver.solve("s7", params, manual=self._manual)
-            if solved is None or solved.get("status") == "need_manual":
+        for entry in solved.get("results") or []:
+            depart = entry.get("date")
+            payload = entry.get("payload")
+            if not isinstance(depart, str) or not isinstance(payload, dict):
                 blocked = True
-                break
-            payload = solved.get("payload")
-            if not isinstance(payload, dict):
-                blocked = True
-                break
-            deep_link = f"{AIR_URL}?{urlencode(params)}"
-            offers.extend(self._parse_offers(payload, q, depart_date, deep_link))
+                continue
+            deep_link = f"{AIR_URL}?{urlencode({**base_params, "DD1": depart})}"
+            offers.extend(self._parse_offers(payload, q, date.fromisoformat(depart), deep_link))
 
         return build_search_result(offers, blocked=blocked)
 

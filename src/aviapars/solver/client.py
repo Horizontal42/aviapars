@@ -31,7 +31,27 @@ class BrowserSolverClient:
     ) -> dict[str, Any] | None:
         cmd = [sys.executable, "-m", "aviapars.solver.browser_solver", target]
         cmd += [f"{k}={v}" for k, v in params.items()]
+        return await self._run(cmd, manual)
 
+    async def solve_multi(
+        self,
+        target: str,
+        params: dict[str, str],
+        dates: list[str],
+        *,
+        manual: ManualCallback | None = None,
+    ) -> dict[str, Any] | None:
+        """One browser session for every date in `dates`: the antibot challenge is
+        solved once and the solved session is reused across the whole window, so a
+        multi-date search costs one solve — and at most one manual prompt — instead of
+        one per date. The solver returns {"status": "ok", "results": [{"date", "payload"}
+        | {"date", "blocked"}, ...]}, one entry per date in order."""
+        cmd = [sys.executable, "-m", "aviapars.solver.browser_solver", target]
+        cmd += [f"{k}={v}" for k, v in params.items()]
+        cmd += ["dates=" + ",".join(dates)]
+        return await self._run(cmd, manual)
+
+    async def _run(self, cmd: list[str], manual: ManualCallback | None) -> dict[str, Any] | None:
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
