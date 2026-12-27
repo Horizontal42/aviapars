@@ -162,12 +162,12 @@ class S7DirectAdapter:
         items = (payload.get("completion") or {}).get("items") or []
         for item in items:
             if item.get("code") == iata:
-                loc_id: str = item["id"]
+                loc_id = str(item["id"])
                 self._location_id_cache[iata] = loc_id
                 return loc_id
             for child in item.get("children") or []:
                 if child.get("code") == iata:
-                    loc_id = child["id"]
+                    loc_id = str(child["id"])
                     self._location_id_cache[iata] = loc_id
                     return loc_id
         return None
