@@ -131,12 +131,17 @@ async def search_itineraries(
     oldest: datetime | None = None
     partial = False
 
-    modes_list = list(modes)
-    results = await asyncio.gather(
-        *(_search_leg(registry, origin, dest, dates, pax, mode, opts, now) for mode in modes_list)
+    modes_list = sorted(modes, key=lambda m: m.value)
+    raw_results = await asyncio.gather(
+        *(_search_leg(registry, origin, dest, dates, pax, mode, opts, now) for mode in modes_list),
+        return_exceptions=True,
     )
 
-    for mode, (offers, meta) in zip(modes_list, results):
+    for mode, item in zip(modes_list, raw_results):
+        if isinstance(item, BaseException):
+            partial = True
+            continue
+        offers, meta = item
         _merge_meta(meta, sources_used, sources_skipped)
         oldest = _min_dt(oldest, meta.oldest)
         partial = partial or meta.partial
