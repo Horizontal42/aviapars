@@ -353,17 +353,24 @@ async def _capture_aeroflot_payload(
         "vouchers": [],
         "days": 1,
     }
-    text = await page.evaluate(
-        """async ([url, body]) => {
+    js = """async ([url, body]) => {
             const r = await fetch(url, {
                 method: 'POST',
                 headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
                 body: JSON.stringify(body),
             });
             return await r.text();
-        }""",
-        [_AEROFLOT_SEARCH_URL, body],
-    )
+        }"""
+    text: str = ""
+    for attempt in range(4):
+        try:
+            text = await page.evaluate(js, [_AEROFLOT_SEARCH_URL, body])
+            break
+        except Exception as exc:
+            if attempt == 3:
+                raise
+            # the page navigates right after the challenge resolves; let it settle
+            await page.wait_for_timeout(1200 * (attempt + 1))
     try:
         parsed: dict[str, Any] = json.loads(text)
         return parsed
