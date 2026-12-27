@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import aiosqlite
 
 from aviapars.telegram.handlers.add import (
@@ -144,7 +146,8 @@ async def test_add_date_value_two_digit_year_is_accepted() -> None:
     await state.set_state(AddRoute.date_value)
     await state.update_data(date_kind="exact", origin_title="Пенза", dest_title="Сочи", mode_pref="plane")
 
-    message = make_text_message(555, "18.09.26", bot)
+    future = (date.today() + timedelta(days=30)).strftime("%d.%m.%y")
+    message = make_text_message(555, future, bot)
     await on_date_value_text(message, state)
 
     # Success moves the wizard on to the threshold step, not stuck re-prompting for a date.

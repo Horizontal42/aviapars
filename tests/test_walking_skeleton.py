@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import aiosqlite
@@ -35,6 +35,25 @@ from aviapars.scheduler.worker import process_route
 
 MIGRATIONS_DIR = Path(__file__).parent.parent / "data" / "migrations"
 FIXTURE = Path(__file__).parent / "fixtures" / "travelpayouts" / "month_matrix_svx_aer_2026-09.json"
+
+
+class _FrozenDate(date):
+    @classmethod
+    def today(cls) -> date:
+        return cls(2026, 8, 17)
+
+
+class _FrozenDateTime(datetime):
+    @classmethod
+    def now(cls, tz: timezone | None = None) -> datetime:
+        return cls(2026, 8, 17, 0, 0, tzinfo=tz or timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _freeze_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the 2026-08/2026-09 fixture dates fresh and in the future regardless of when pytest runs."""
+    monkeypatch.setattr("aviapars.scheduler.worker.date", _FrozenDate)
+    monkeypatch.setattr("aviapars.domain.combiner.datetime", _FrozenDateTime)
 
 
 class FakeBot:
