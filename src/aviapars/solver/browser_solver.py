@@ -29,6 +29,7 @@ import os
 import shutil
 import sys
 from typing import Any
+from urllib.parse import urlencode
 
 _S7_URL = "https://ibe.s7.ru/air"
 _UTAIR_URL = "https://www.utair.ru/"
@@ -163,7 +164,7 @@ async def _capture_s7_payload(page: Any) -> dict[str, Any] | None:
 async def _solve_s7(params: dict[str, str]) -> dict[str, Any]:
     from patchright.async_api import async_playwright
 
-    query = "&".join(f"{k}={v}" for k, v in params.items())
+    query = urlencode(params)
     url = f"{_S7_URL}?{query}" if query else _S7_URL
 
     async with async_playwright() as pw:
@@ -203,6 +204,9 @@ async def _solve_s7(params: dict[str, str]) -> dict[str, Any]:
                         break
 
                 if not solved:
+                    if await _s7_success(page):
+                        solved = True
+                if not solved:
                     img = None
                     try:
                         img = await page.query_selector(".captcha-img")
@@ -211,6 +215,10 @@ async def _solve_s7(params: dict[str, str]) -> dict[str, Any]:
                     if img is None:
                         return {"error": "captcha vanished before the manual fallback"}
                     shot = await img.screenshot()
+                    try:
+                        last_dom = _estimate_angle(shot)
+                    except Exception:
+                        pass
                     print(
                         json.dumps(
                             {

@@ -2,8 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import signal
 import sys
 from typing import Any, Awaitable, Callable
+
+# Default asyncio StreamReader limit is 64 KiB, which truncates S7 captcha PNGs and
+# search JSON payloads (raising ValueError in readline()).
+_SUBPROCESS_STDOUT_LIMIT = 16 * 1024 * 1024
 
 # manual: receives the solver's need_manual info ({"screenshot_b64", "dom"}) and
 # returns the angle in degrees (0-360) the admin picked, or None to give up.
@@ -32,6 +38,8 @@ class BrowserSolverClient:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
+                limit=_SUBPROCESS_STDOUT_LIMIT,
+                start_new_session=True,
             )
         except OSError:
             return None
@@ -64,7 +72,20 @@ class BrowserSolverClient:
             return None
         finally:
             if proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
+                pid = getattr(proc, "pid", None)
+                if isinstance(pid, int):
+                    try:
+                        os.killpg(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                wait = getattr(proc, "wait", None)
+                if callable(wait):
+                    try:
+                        await wait()
+                    except ProcessLookupError:
+                        pass
