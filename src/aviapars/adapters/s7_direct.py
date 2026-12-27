@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from typing import Any
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -187,12 +188,18 @@ class S7DirectAdapter:
                     continue
 
                 solutions = flight_option.get("solutions") or {}
-                available_solutions = [s for s in solutions.values() if s.get("available")]
+                available_solutions = [
+                    s
+                    for s in solutions.values()
+                    if s.get("available")
+                    and isinstance(((s.get("pricing") or {}).get("total") or {}).get("salePrice"), dict)
+                    and "amount" in s["pricing"]["total"]["salePrice"]
+                ]
                 if not available_solutions:
                     continue
                 cheapest = min(
                     available_solutions,
-                    key=lambda s: s["pricing"]["total"]["salePrice"]["amount"],
+                    key=lambda s: Decimal(str(s["pricing"]["total"]["salePrice"]["amount"])),
                 )
                 price = cheapest["pricing"]["total"]["salePrice"]
 
@@ -248,7 +255,7 @@ class S7DirectAdapter:
                 offers.append(
                     Offer(
                         legs=tuple(legs),
-                        price_minor=round(price["amount"] * 100),
+                        price_minor=round(Decimal(str(price["amount"])) * 100),
                         currency=price.get("currency", q.currency).upper(),
                         deep_link=deep_link,
                         source_id=self.id,
