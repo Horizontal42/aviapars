@@ -33,6 +33,7 @@ class _AdminMessage(BaseFilter):
             and not _pending.done()
             and message.from_user is not None
             and message.from_user.id == settings.admin_tg_id
+            and not (message.text or "").startswith("/")
         )
 
 
@@ -43,22 +44,24 @@ async def ask_captcha_angle(bot: Bot, screenshot_b64: str, dom: int) -> int | No
     if _pending is not None and not _pending.done():
         _pending.cancel()
     loop = asyncio.get_running_loop()
-    _pending = loop.create_future()
-    photo = BufferedInputFile(base64.b64decode(screenshot_b64), filename="captcha.png")
-    await bot.send_photo(
-        settings.admin_tg_id,
-        photo,
-        caption=(
-            f"S7-капча: автооценка угла ({dom}°) не сработала. "
-            "Пришли угол поворота картинки (0–360), чтобы выровнять её."
-        ),
-    )
+    fut: asyncio.Future[int] = loop.create_future()
+    _pending = fut
     try:
-        return await asyncio.wait_for(_pending, timeout=_PROMPT_TIMEOUT_S)
+        photo = BufferedInputFile(base64.b64decode(screenshot_b64), filename="captcha.png")
+        await bot.send_photo(
+            settings.admin_tg_id,
+            photo,
+            caption=(
+                f"S7-капча: автооценка угла ({dom}°) не сработала. "
+                "Пришли угол поворота картинки (0–360), чтобы выровнять её."
+            ),
+        )
+        return await asyncio.wait_for(fut, timeout=_PROMPT_TIMEOUT_S)
     except (TimeoutError, asyncio.CancelledError):
         return None
     finally:
-        _pending = None
+        if _pending is fut:
+            _pending = None
 
 
 @router.message(_AdminMessage())
