@@ -82,7 +82,7 @@ class S7DirectAdapter:
         session_setter: SessionSetter | None = None,
         rate_limit: RateLimitPolicy | None = None,
         cache_ttl_s: int = 1800,
-        solver_timeout_s: float = 90,
+        solver_timeout_s: float = 180,
         session_ttl_s: int = 1500,
         manual_prompt: ManualPrompt | None = None,
     ) -> None:

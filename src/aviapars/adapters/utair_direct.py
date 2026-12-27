@@ -70,7 +70,7 @@ class UtairDirectAdapter:
         session_setter: SessionSetter | None = None,
         rate_limit: RateLimitPolicy | None = None,
         cache_ttl_s: int = 1800,
-        solver_timeout_s: float = 90,
+        solver_timeout_s: float = 180,
         session_ttl_s: int = 1500,
     ) -> None:
         self.rate_limit = rate_limit or RateLimitPolicy(min_interval_s=15.0)

@@ -169,7 +169,7 @@ async def _solve_s7(params: dict[str, str]) -> dict[str, Any]:
 
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
-            headless=False, args=["--disable-gpu", "--disable-dev-shm-usage"]
+            headless=False, args=["--disable-gpu", "--disable-dev-shm-usage", "--no-sandbox"]
         )
         try:
             page = await browser.new_page()
@@ -258,7 +258,7 @@ async def _solve_utair() -> dict[str, Any]:
 
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
-            headless=False, args=["--disable-gpu", "--disable-dev-shm-usage"]
+            headless=False, args=["--disable-gpu", "--disable-dev-shm-usage", "--no-sandbox"]
         )
         try:
             page = await browser.new_page()
