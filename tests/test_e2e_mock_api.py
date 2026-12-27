@@ -37,7 +37,7 @@ from aviapars.telegram import manual_prompt
 
 S7_FIXTURE = Path(__file__).parent / "fixtures" / "s7_direct" / "search_result_raw.json"
 UTAIR_FIXTURE = Path(__file__).parent / "fixtures" / "utair_direct" / "getavailability_led_mow.json"
-AZIMUTH_FIXTURE = Path(__file__).parent / "fixtures" / "azimuth_direct" / "availability_led_mow.json"
+AZIMUTH_FIXTURE = Path(__file__).parent / "fixtures" / "azimuth_direct" / "search_led_mow.json"
 
 
 def _place(pid: int, iata: str) -> PlaceRef:
