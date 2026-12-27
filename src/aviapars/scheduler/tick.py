@@ -130,7 +130,11 @@ async def _run_due_notify_jobs(now: datetime, jobs_repo: JobsRepo, notifier: Not
     job_ids = [job.id for job in jobs]
     await jobs_repo.mark_many_running(job_ids)
 
-    delivered_set = set(await notifier.deliver_pending(jobs))
+    try:
+        delivered_set = set(await notifier.deliver_pending(jobs))
+    except Exception:
+        log.exception("deliver_pending failed for notify jobs %s", job_ids)
+        delivered_set = set()
 
     done_ids = [job.id for job in jobs if job.id in delivered_set]
     failed_ids = [job.id for job in jobs if job.id not in delivered_set]

@@ -232,7 +232,12 @@ class Notifier:
         digests: dict[int, list[Job]] = {}
         for job in jobs:
             if job.payload.get("digest"):
-                digests.setdefault(int(job.payload["chat_id"]), []).append(job)
+                try:
+                    chat_id = int(job.payload["chat_id"])
+                except (KeyError, TypeError, ValueError):
+                    log.exception("digest job %s: invalid chat_id payload", job.id)
+                    continue
+                digests.setdefault(chat_id, []).append(job)
                 continue
             try:
                 await _send_with_retry(self._bot, job.payload["chat_id"], job.payload["text"])
