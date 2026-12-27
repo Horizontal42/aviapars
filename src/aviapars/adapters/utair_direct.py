@@ -266,7 +266,10 @@ class UtairDirectAdapter:
                 "planeTypes": "airplane",
             }
             async with AsyncSession(
-                impersonate="chrome", timeout=self.request_timeout_s, curl_options=CURL_FORCE_IPV4
+                impersonate="chrome",
+                timeout=self.request_timeout_s,
+                curl_options=CURL_FORCE_IPV4,
+                cookies=session["cookies"],
             ) as http:
                 resp = await http.get(
                     SCHEDULE_URL,
