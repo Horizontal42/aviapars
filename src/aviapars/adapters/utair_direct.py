@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Awaitable, Callable
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any
-from urllib.parse import quote
 
 from curl_cffi.requests import AsyncSession
 
@@ -148,11 +149,18 @@ class UtairDirectAdapter:
                 "planeTypes": "airplane",
             }
             avail_params = {
-                "json": quote(
-                    '{"date_range":3,"adult_count":%d,"child_count":0,"infant_count":0,'
-                    '"owrt":"OW","outbound_date":"%s","departure_point":"%s","arrival_point":"%s"}'
-                    % (q.pax, depart_date.strftime("%d.%m.%Y"), q.origin.iata, q.dest.iata),
-                    safe="",
+                "json": json.dumps(
+                    {
+                        "date_range": 3,
+                        "adult_count": q.pax,
+                        "child_count": 0,
+                        "infant_count": 0,
+                        "owrt": "OW",
+                        "outbound_date": depart_date.strftime("%d.%m.%Y"),
+                        "departure_point": q.origin.iata,
+                        "arrival_point": q.dest.iata,
+                    },
+                    separators=(",", ":"),
                 )
             }
             try:
@@ -190,13 +198,15 @@ class UtairDirectAdapter:
                     continue
 
                 bookable = [f for f in fares if int(f.get("seat_count") or 0) > 0]
-                cheapest = min(bookable or fares, key=lambda f: int(f["price"]))
+                cheapest = min(bookable or fares, key=lambda f: Decimal(str(f["price"])))
 
                 legs: list[Leg] = []
                 for seg in segments:
-                    dep_local = datetime.strptime(
-                        f"{seg['departure_date']} {seg['departure_time'][0]}", "%d.%m.%Y %H:%M"
-                    )
+                    dep_time_raw = seg.get("departure_time")
+                    dep_time = dep_time_raw[0] if isinstance(dep_time_raw, list) and dep_time_raw else dep_time_raw
+                    if not isinstance(dep_time, str) or not dep_time:
+                        continue
+                    dep_local = datetime.strptime(f"{seg['departure_date']} {dep_time}", "%d.%m.%Y %H:%M")
                     arr_local = datetime.strptime(
                         f"{seg['arrival_date']} {seg['arrival_time']}", "%d.%m.%Y %H:%M"
                     )
@@ -227,6 +237,8 @@ class UtairDirectAdapter:
                         )
                     )
 
+                if not legs:
+                    continue
                 duration = int(flight.get("duration") or 0) // 60 or None
                 itinerary_hash = hashlib.sha256(
                     f"{self.id}|{q.origin.iata}|{q.dest.iata}|{depart_date.isoformat()}|"
@@ -236,7 +248,7 @@ class UtairDirectAdapter:
                 offers.append(
                     Offer(
                         legs=tuple(legs),
-                        price_minor=round(int(cheapest["price"]) * 100),
+                        price_minor=round(Decimal(str(cheapest["price"])) * 100),
                         currency=currency,
                         deep_link=None,
                         source_id=self.id,
@@ -276,6 +288,21 @@ class UtairDirectAdapter:
                     params=params,
                     headers={**_API_HEADERS, "Authorization": f"Bearer {session['token']}"},
                 )
+            if resp.status_code == 401:
+                fresh = await self._get_session(force=True)
+                if fresh is None:
+                    return HealthStatus(ok=False, detail="401 (refresh failed)")
+                async with AsyncSession(
+                    impersonate="chrome",
+                    timeout=self.request_timeout_s,
+                    curl_options=CURL_FORCE_IPV4,
+                    cookies=fresh["cookies"],
+                ) as http:
+                    resp = await http.get(
+                        SCHEDULE_URL,
+                        params=params,
+                        headers={**_API_HEADERS, "Authorization": f"Bearer {fresh['token']}"},
+                    )
             return HealthStatus(ok=resp.status_code == 200, detail=str(resp.status_code))
         except Exception as exc:  # health_check should never crash the caller (§5 rule 1 spirit)
             return HealthStatus(ok=False, detail=str(exc))
