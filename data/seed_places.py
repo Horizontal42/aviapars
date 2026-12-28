@@ -120,6 +120,12 @@ async def _fetch_json(session: aiohttp.ClientSession, url: str) -> list[dict[str
 
 
 async def main() -> None:
+    async with connect(settings.db_path) as db:
+        async with db.execute("SELECT COUNT(*) FROM places") as cur:
+            existing = (await cur.fetchone())[0]  # type: ignore[index]
+    if existing:
+        print(f"places table already seeded ({existing} rows) - skipping seed_places; delete the DB to force a re-seed")
+        return
     countries = set(settings.seed_countries)
     async with aiohttp.ClientSession() as session:
         cities = await _fetch_json(session, CITIES_URL)
