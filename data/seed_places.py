@@ -121,10 +121,15 @@ async def _fetch_json(session: aiohttp.ClientSession, url: str) -> list[dict[str
 
 async def main() -> None:
     async with connect(settings.db_path) as db:
-        async with db.execute("SELECT COUNT(*) FROM places") as cur:
-            existing = (await cur.fetchone())[0]  # type: ignore[index]
-    if existing:
-        print(f"places table already seeded ({existing} rows) - skipping seed_places; delete the DB to force a re-seed")
+        async with db.execute("SELECT COUNT(*) FROM places WHERE kind = 'city'") as cur:
+            existing_cities = (await cur.fetchone())[0]  # type: ignore[index]
+        async with db.execute("SELECT COUNT(*) FROM places WHERE kind = 'airport'") as cur:
+            existing_airports = (await cur.fetchone())[0]  # type: ignore[index]
+    if existing_cities and existing_airports:
+        print(
+            f"places table already seeded ({existing_cities} cities + {existing_airports} airports)"
+            " - skipping seed_places; delete the DB to force a re-seed"
+        )
         return
     countries = set(settings.seed_countries)
     async with aiohttp.ClientSession() as session:
@@ -187,8 +192,6 @@ async def main() -> None:
                 row = await cur.fetchone()
             assert row is not None
             code_to_id[code] = row[0]
-
-        await db.commit()
 
         for airport in airports:
             code = airport["code"]

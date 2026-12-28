@@ -123,9 +123,9 @@ async def test_solve_multi_passes_dates_as_trailing_arg(monkeypatch: pytest.Monk
         return proc
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    result = await BrowserSolverClient().solve_multi("s7", {"AA1": "LED"}, ["2026-08-19", "2026-08-20"])
+    result = await BrowserSolverClient().solve_multi("s7_multi", {"AA1": "LED"}, ["2026-08-19", "2026-08-20"])
     assert result == {"status": "ok", "results": [{"date": "2026-08-19", "payload": {"a": 1}}]}
-    assert seen_cmd[0][3] == "s7"
+    assert seen_cmd[0][3] == "s7_multi"
     assert seen_cmd[0][-1] == "dates=2026-08-19,2026-08-20"
 
 
@@ -147,7 +147,13 @@ async def test_solve_multi_need_manual_feeds_angle_once(monkeypatch: pytest.Monk
         return 137
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
-    result = await BrowserSolverClient().solve_multi("s7", {}, ["2026-08-19"], manual=manual)
+    result = await BrowserSolverClient().solve_multi("s7_multi", {}, ["2026-08-19"], manual=manual)
     assert result == {"status": "ok", "results": [{"date": "2026-08-19", "payload": {}}]}
     assert seen == [{"status": "need_manual", "screenshot_b64": "abc", "dom": 42}]
     assert proc.stdin.written == [b"137\n"]
+
+
+def test_solver_targets_match_dispatcher() -> None:
+    from aviapars.solver.browser_solver import SUPPORTED_TARGETS
+
+    assert {"s7", "s7_multi", "aeroflot_multi", "utair"} <= SUPPORTED_TARGETS

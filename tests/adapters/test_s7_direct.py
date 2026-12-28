@@ -239,4 +239,5 @@ async def test_partial_results_keep_good_dates_and_flag_blocked(monkeypatch: pyt
     result = await adapter.search(q)
     # the good date's offers survive; the blocked date does not sink the whole window
     assert result.status == ResultStatus.OK
+    assert result.partial is True
     assert len(result.offers) == 3

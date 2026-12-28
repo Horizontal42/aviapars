@@ -143,7 +143,7 @@ class S7DirectAdapter:
             deep_link = f"{AIR_URL}?{urlencode({**base_params, "DD1": depart})}"
             offers.extend(self._parse_offers(payload, q, date.fromisoformat(depart), deep_link))
 
-        return build_search_result(offers, blocked=blocked)
+        return build_search_result(offers, blocked=blocked, partial=blocked)
 
     async def _manual(self, info: dict[str, Any]) -> int | None:
         if self._manual_prompt is None:

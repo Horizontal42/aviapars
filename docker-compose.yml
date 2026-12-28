@@ -1,6 +1,8 @@
 services:
   aviapars:
     build: .
+    init: true
+    mem_limit: 1500m
     restart: unless-stopped
     env_file:
       - .env

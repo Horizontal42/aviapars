@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import signal
 import sys
 from typing import Any, Awaitable, Callable
+
+logger = logging.getLogger(__name__)
 
 # Default asyncio StreamReader limit is 64 KiB, which truncates S7 captcha PNGs and
 # search JSON payloads (raising ValueError in readline()).
@@ -86,9 +89,11 @@ class BrowserSolverClient:
                 result = json.loads(line)
 
             if "error" in result:
+                logger.warning("browser solver failed (%s): %s", cmd[3] if len(cmd) > 3 else cmd, result["error"])
                 return None
             return result
-        except (TimeoutError, OSError, ValueError):
+        except (TimeoutError, OSError, ValueError) as exc:
+            logger.warning("browser solver subprocess error (%s): %s", cmd[3] if len(cmd) > 3 else cmd, exc)
             return None
         finally:
             if proc.returncode is None:
@@ -106,6 +111,6 @@ class BrowserSolverClient:
                 wait = getattr(proc, "wait", None)
                 if callable(wait):
                     try:
-                        await wait()
-                    except ProcessLookupError:
+                        await asyncio.wait_for(wait(), timeout=5)
+                    except (ProcessLookupError, TimeoutError):
                         pass

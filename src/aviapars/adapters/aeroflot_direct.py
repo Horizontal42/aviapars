@@ -109,7 +109,7 @@ class AeroflotDirectAdapter:
                 continue
             offers.extend(self._parse_offers(payload, q, date.fromisoformat(depart)))
 
-        return build_search_result(offers, blocked=blocked)
+        return build_search_result(offers, blocked=blocked, partial=blocked)
 
     def _parse_offers(self, payload: dict[str, Any], q: SearchQuery, depart_date: date) -> list[Offer]:
         offers: list[Offer] = []

@@ -18,6 +18,9 @@ Targets:
   most one manual prompt) instead of one per date. Takes the shared search params as
   k=v plus `dates=D1,D2,...`; prints {"status": "ok", "results": [{"date", "payload"}
   | {"date", "blocked"}, ...]} as the single final line.
+- aeroflot_multi: loads www.aeroflot.ru through the Ngenix silent-JS challenge once
+  per window and replays the search POST from inside the page for each date in
+  `dates=D1,D2,...`, returning the same {"status": "ok", "results": [...]} shape.
 - utair: loads www.utair.ru and harvests the SPA's localStorage access token plus
   the Qrator cookies the b.utair.ru API accepts.
 
@@ -314,6 +317,9 @@ async def _solve_s7_multi(params: dict[str, str], dates: list[str]) -> dict[str,
             await browser.close()
 
 
+SUPPORTED_TARGETS = frozenset({"s7", "s7_multi", "aeroflot_multi", "utair"})
+
+
 async def _wait_for_aeroflot_challenge(page: Any, timeout_s: int = 30) -> bool:
     """Wait for the Ngenix silent-JS challenge to resolve.
 
@@ -325,7 +331,11 @@ async def _wait_for_aeroflot_challenge(page: Any, timeout_s: int = 30) -> bool:
         try:
             body = await page.inner_text("body", timeout=5000)
         except Exception:
-            body = ""
+            await page.wait_for_timeout(1000)
+            continue
+        if not body or not body.strip():
+            await page.wait_for_timeout(1000)
+            continue
         if not any(m in body.lower() for m in markers):
             return True
         await page.wait_for_timeout(1000)
@@ -359,23 +369,28 @@ async def _capture_aeroflot_payload(
                 headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
                 body: JSON.stringify(body),
             });
-            return await r.text();
+            return {status: r.status, text: await r.text()};
         }"""
-    text: str = ""
+    response: dict[str, Any] | None = None
     for attempt in range(4):
         try:
-            text = await page.evaluate(js, [_AEROFLOT_SEARCH_URL, body])
+            response = await page.evaluate(js, [_AEROFLOT_SEARCH_URL, body])
             break
-        except Exception as exc:
+        except Exception:
             if attempt == 3:
-                raise
+                return None
             # the page navigates right after the challenge resolves; let it settle
             await page.wait_for_timeout(1200 * (attempt + 1))
+    if not isinstance(response, dict) or response.get("status") != 200:
+        return None
+    text = response.get("text")
+    if not isinstance(text, str):
+        return None
     try:
-        parsed: dict[str, Any] = json.loads(text)
-        return parsed
+        parsed = json.loads(text)
     except ValueError:
         return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 async def _solve_aeroflot_multi(params: dict[str, str], dates: list[str]) -> dict[str, Any]:
@@ -401,9 +416,10 @@ async def _solve_aeroflot_multi(params: dict[str, str], dates: list[str]) -> dic
             results: list[dict[str, Any]] = []
             challenge_solved = False
             for depart in dates:
+                url_date = depart.replace("-", "")
                 url = (
                     f"https://www.aeroflot.ru/ru-ru/sb/search?adults={pax}&infants=0&children=0"
-                    f"&childrenfrgn=0&childrenaward=0&cabin=economy&routes={origin}.{depart}.{dest}"
+                    f"&childrenfrgn=0&childrenaward=0&cabin=economy&routes={origin}.{url_date}.{dest}"
                 )
                 await page.goto(url, wait_until="domcontentloaded", timeout=_AEROFLOT_TIMEOUT_MS)
                 if not challenge_solved:
